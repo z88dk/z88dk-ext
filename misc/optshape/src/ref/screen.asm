@@ -12,9 +12,10 @@
 ; counter (dec b / jp nz close):
 ;   measured slope 111 T per quad on 8080, 118 T per quad on 8085.
 ;   A leading remainder of n mod 4 bytes is copied first by a short
-;   test loop, then BC is shifted right by two with rar chains and
-;   the low byte becomes the quad counter. A zero quad count (n < 4
-;   after the remainder) exits through the guard.
+;   test loop, then BC is shifted right by two (high byte first, so
+;   n = 256, BC = 0x0100, becomes 64 quads). The low byte becomes the
+;   quad counter. A zero quad count (n < 4 after the remainder)
+;   exits through the guard.
 ;
 ; Length domain: the counters are the low byte of n (256 loads 0 and
 ; runs 256 trips). n = 0 is outside the scored domain (proposal
@@ -49,17 +50,21 @@ sc_remtest:
     dec bc
     jp sc_remtest
 sc_qsetup:
+    ; Logical BC >>= 2. Shift the high byte first and clear carry
+    ; before the second pass so bit 0 of C does not enter B.
     or a
     ld a, b
-    rar
+    rra
+    ld b, a
     ld a, c
-    rar
+    rra
     ld c, a
     or a
     ld a, b
-    rar
+    rra
+    ld b, a
     ld a, c
-    rar
+    rra
     ld c, a
     ld b, c
     ld a, b

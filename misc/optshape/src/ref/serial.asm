@@ -10,13 +10,15 @@
 ;   dec b / jp nz closing the loop there).
 ; Speed loop:
 ;   z80: otir. Measured slope 21 T per byte. B is the counter and C
-;   is the port low byte (0xD0); the 16-bit port ticks reports has
-;   the changing B on the high byte, and the checker compares the
-;   low byte with 0xD0, in order, as it does for immediate OUT.
+;   is the port low byte (0xD0). ticks reports a 16-bit port: otir
+;   puts the post-decrement B on the high byte, and immediate
+;   out (n), a puts A there. The checker compares the low byte with
+;   0xD0, in order.
 ;   8080 and 8085: four immediate OUTs per trip with B as the trip
 ;   counter (dec b / jp nz close), after a remainder loop of n mod 4
-;   bytes and a rar-chain shift of BC right by two. Measured slope
-;   103 T per quad on 8080, 106 T per quad on 8085.
+;   bytes and a 16-bit shift of BC right by two (high byte first, so
+;   n = 256 becomes 64 quads). Measured slope 103 T per quad on 8080,
+;   106 T per quad on 8085.
 ;
 ; The proposal's z80 row names out (c), a. A single out (c),a is
 ; 12 T here against 11 T for out (n),a, so the non-block forms use
@@ -154,17 +156,21 @@ se_remtest:
     dec bc
     jp se_remtest
 se_qsetup:
+    ; Logical BC >>= 2. Same correction as screen-copy: the old chain
+    ; reloaded the original B and produced 192 quads at n = 256.
     or a
     ld a, b
-    rar
+    rra
+    ld b, a
     ld a, c
-    rar
+    rra
     ld c, a
     or a
     ld a, b
-    rar
+    rra
+    ld b, a
     ld a, c
-    rar
+    rra
     ld c, a
     ld b, c
     ld a, b
