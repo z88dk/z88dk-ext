@@ -1,27 +1,77 @@
-; Byte-sum reference. One B-counter loop serves both goals. It is the
-; shortest correct loop found and, inside the scored length domain,
-; the fastest loop that keeps the 5 percent entry rule.
+; Byte-sum reference.
 ;
-; Loop, ticks model. bench_src is page-aligned, and n is 1..256, so
-; inc l stays on that page (the last inc may wrap, and the loop stops
-; before another read). 6 bytes on z80, 8 bytes on 8080 and 8085:
-;   add a,(hl) 7 / inc l 4 / djnz 13 taken = 24 T per byte on z80
+; Size: one B-counter loop. bench_src is page-aligned and the scored
+; n is 224..255, so inc l stays on that page. n = 256 loads B = 0 and
+; runs 256 trips. This is the short sequence that sets the speed
+; budget. It is not a general lowering.
+;   z80: add a,(hl) 7 / inc l 4 / djnz 13 = 24 T
 ;   8080: add a,(hl) 7 / inc l 5 / dec b 5 / jp nz 10 = 27 T
-;   8085: add a,(hl) 7 / inc l 4 / dec b 4 / jp nz 10 taken = 25 T
-; The last trip is cheaper (djnz not taken is 8; jp nz not taken is
-; 10 on 8080 and 7 on 8085). A holds the wrapping sum for the whole
-; loop; the counter test does not touch A.
+;   8085: add a,(hl) 7 / inc l 4 / dec b 4 / jp nz 10 = 25 T
 ;
-; Length domain: B is loaded from the low byte of n, so the loop runs
-; 1..256 trips (n = 256 loads B = 0 and the counter wraps to 256).
-; n = 0 is the same bit pattern in C and is not handled. The proposal
-; range is 64..256 and this harness produces 224..255.
-;
-; Pair and quad loops are faster per byte and still miss 5 percent at
-; n = 247. See REPORT.md.
+; Speed: the same add, with inc hl and a 16-bit count, so it is correct
+; for any n and for a buffer that is not page-aligned. n < 256 is one
+; djnz (or dec b / jp nz) loop. A non-zero high byte runs full pages of
+; 256 and then the low remainder. A pair unroll is faster per byte and
+; still misses the 5 percent entry rule at n = 247.
+;   z80: add a,(hl) 7 / inc hl 6 / djnz 13 = 26 T
+;   8080: add a,(hl) 7 / inc hl 5 / dec b 5 / jp nz 10 = 27 T
+;   8085: add a,(hl) 7 / inc hl 6 / dec b 4 / jp nz 10 = 27 T
 
     INCLUDE "prologue.inc"
 
+IF OPT_SPEED
+    ld a, b
+    or c
+    jp z, bs_store
+    ld a, b
+    or a
+    jp nz, bs_wide
+    xor a
+    ld b, c
+bs_fast:
+    add a, (hl)
+    inc hl
+IF __CPU_Z80
+    djnz bs_fast
+ELSE
+    dec b
+    jp nz, bs_fast
+ENDIF
+    jp bs_store
+bs_wide:
+    ld d, b
+    xor a
+bs_page:
+    ld b, 0
+bs_p256:
+    add a, (hl)
+    inc hl
+IF __CPU_Z80
+    djnz bs_p256
+ELSE
+    dec b
+    jp nz, bs_p256
+ENDIF
+    dec d
+    jp nz, bs_page
+    inc c
+    dec c
+    jp z, bs_store
+    ld b, c
+bs_rem:
+    add a, (hl)
+    inc hl
+IF __CPU_Z80
+    djnz bs_rem
+ELSE
+    dec b
+    jp nz, bs_rem
+ENDIF
+bs_store:
+    ld e, a
+    pop hl
+    ld (hl), e
+ELSE
     ld b, c
     xor a
 bs_loop:
@@ -36,5 +86,6 @@ ENDIF
     ld e, a
     pop hl
     ld (hl), e
+ENDIF
 
     INCLUDE "epilogue.inc"

@@ -1,33 +1,29 @@
 ; Serial-out reference. The destination pointer is unused. The check
 ; is the port log, and bench_result is n. Each ABI restores a
 ; caller-cleanup argument block before returning. sdcccall(1) keeps
-; the return address in DE; outi does not modify DE.
+; the return address in DE; the z80 speed body does not modify DE.
 ;
 ; Size loop, 6 bytes on z80 (ld a,(hl) / out (n),a / inc l / djnz) and
-; 8 bytes on 8080 and 8085 (dec b / jp nz). bench_src is page-aligned.
-;   z80: 7 + 11 + 4 + 13 = 35 T per taken byte
-;   8080: 7 + 10 + 5 + 5 + 10 = 37 T
-;   8085: 7 + 10 + 4 + 4 + 10 = 35 T
-; B is the low byte of n, so n = 256 runs 256 trips. n = 0 is not
-; handled. smallc pops n into BC (6 bytes). zsdcc reads the low byte
-; with ex (sp),hl, because pop af leaves that byte in F and push af
-; does not store it back unchanged.
+; 8 bytes on 8080 and 8085 (dec b / jp nz). bench_src is page-aligned
+; and the scored n fits in one byte. This loop sets the speed budget.
+; It is not the speed score.
 ;
-; z80 speed: 256 outi instructions, 2 bytes and 16 T each. outi is the
-; block primitive; otir repeats at 21 T. Skip = (256 - low byte) mod
-; 256, times 2. C is set to 0xD0 after add ix,bc, because that add
-; uses BC as the byte offset. outi puts the post-decrement B on the
-; high address byte. Immediate out (n),a puts A there. The checker
-; compares the low 8 bits with 0xD0, in order.
+; z80 speed: a non-zero high byte emits 256-byte otir pages (IX holds
+; the count; dec ixh is the page countdown). The low byte is four
+; outi per trip on zsdcc and eight on smallc and sdcccall(1), then an
+; otir of the 0..7 remainder. outi is 16 T and otir is 21 T, so the
+; unroll is faster and still a fixed body. A 16-outi body, and an
+; 8-outi body on zsdcc, does not fit
+; max(4 * size_bytes, size_bytes + 64). C is the port 0xD0. outi puts
+; the post-decrement B on the high address byte; the checker compares
+; the low 8 bits.
 ;
-; 8080 and 8085 speed: one odd byte if n is odd, then 128 stack pairs
-; and no loop-back. pop bc / ld a,c / out / ld a,b / out is 7 bytes.
-;   8080: 10 + 5 + 10 + 5 + 10 = 40 T, 20 T per byte
-;   8085: 10 + 4 + 10 + 4 + 10 = 38 T, 19 T per byte
-; n = 0 emits nothing. n = 256 is 128 pairs. The caller's SP is saved
-; in this section and restored before the return. A byte loop of
-; ld a,(hl) / out / inc l is 22 T on 8080 and 21 T on 8085, which is
-; slower than the pair. I/O tasks are exempt from the 5 percent rule.
+; 8080 and 8085 speed: one odd byte, then one stack pair per trip.
+;   8080 pair: pop de 10 / ld a,e 5 / out 10 / ld a,d 5 / out 10 = 40 T,
+;   plus dec bc / ld a,b / or c / jp nz.
+;   8085 ld a,r is 4 T, so the pair itself is 38 T.
+; The caller's SP is saved and restored. A two-pair body does not fit
+; the 80-byte budget. A 128-long pair chain is rejected.
 
     SECTION code_compiler
     PUBLIC _kernel
@@ -41,7 +37,6 @@ _kernel:
     push bc
     push de
 IF OPT_SPEED
-    jp se_speed
 ELSE
     ld b, c
 se_loop_smallc:
@@ -60,22 +55,33 @@ ENDIF
 
 IF ABI_ZSDCC
 _kernel:
-    ; n is the last stacked word. ex (sp),hl reads it without pop af:
-    ; pop af would leave the low byte in F, and push af does not
-    ; write an arbitrary flag byte back.
+    ; n is the last stacked word. pop af would park the low byte in F.
     pop de
     pop bc
     pop hl
     ex (sp), hl
+IF OPT_SPEED
+    ; HL = n, BC = dst, DE = return, (sp) = src.
+    push bc
+    push de
+    ld b, h
+    ld c, l
+    ld hl, 4
+    add hl, sp
+    ld a, (hl)
+    inc hl
+    ld h, (hl)
+    ld l, a
+ELSE
     ld a, l
+    ld (se_nlo), a
+    ld a, h
+    ld (se_nhi), a
     ex (sp), hl
     push hl
     push bc
     push de
-IF OPT_SPEED
-    ld c, a
-    jp se_speed
-ELSE
+    ld a, (se_nlo)
     ld b, a
 se_loop_zsdcc:
     ld a, (hl)
@@ -92,7 +98,6 @@ _kernel:
     pop de
     pop bc
 IF OPT_SPEED
-    jp se_speed
 ELSE
     ld b, c
 se_loop_sdcc1:
@@ -108,20 +113,65 @@ ENDIF
 IF OPT_SPEED
 se_speed:
 IF __CPU_Z80
-    xor a
-    sub c
-    ld c, a
-    ld b, 0
-    ld ix, se_chain
-    add ix, bc
-    add ix, bc
+    ; HL = src, BC = n. DE is the sdcccall(1) return address.
+    ld a, b
+    or c
+    jr z, se_ret
+    push bc
+    pop ix
+    ld a, b
+    or a
+    jr z, se_low
     ld c, 0xD0
-    jp (ix)
-se_chain:
-    REPT 256
+se_page:
+    ld b, 0
+    otir
+    dec ixh
+    jr nz, se_page
+    ld a, ixl
+    or a
+    jr z, se_ret
+    ld c, a
+se_low:
+    ; C is the remaining low count, 1..255. IX is free after this.
+IF ABI_ZSDCC
+    ld a, c
+    and 3
+    ld (se_rem), a
+    ld a, c
+    and 0xFC
+ELSE
+    ld a, c
+    and 7
+    ld (se_rem), a
+    ld a, c
+    and 0xF8
+ENDIF
+    jr z, se_dorem
+    ld b, a
+    ld c, 0xD0
+se_main:
+IF ABI_ZSDCC
+    REPT 4
         outi
     ENDR
 ELSE
+    REPT 8
+        outi
+    ENDR
+ENDIF
+    jr nz, se_main
+se_dorem:
+    ld a, (se_rem)
+    or a
+    jr z, se_ret
+    ld b, a
+    ld c, 0xD0
+    otir
+ELSE
+    ld a, b
+    or c
+    jp z, se_ret
     ld a, c
     and 1
     jp z, se_even
@@ -130,6 +180,9 @@ ELSE
     inc hl
     dec bc
 se_even:
+    ld a, b
+    or c
+    jp z, se_ret
     push hl
     ld hl, 0
     add hl, sp
@@ -137,45 +190,47 @@ se_even:
     inc hl
     ld (se_spsave), hl
     pop hl
-    ld sp, hl
-    or a
+    ; or c left carry clear. BC becomes the pair count.
     ld a, b
     rra
     ld b, a
     ld a, c
     rra
     ld c, a
-    ld a, 128
-    sub c
-    ld l, a
-    ld h, 0
-    ld c, a
-    ld b, 0
-    add hl, hl
-    add hl, bc
-    add hl, hl
-    add hl, bc
-    ld bc, se_chain
-    add hl, bc
-    jp (hl)
-se_chain:
-    REPT 128
-        pop bc
-        ld a, c
-        out (0xD0), a
-        ld a, b
-        out (0xD0), a
-    ENDR
+    ld sp, hl
+se_pair:
+    pop de
+    ld a, e
+    out (0xD0), a
+    ld a, d
+    out (0xD0), a
+    dec bc
+    ld a, b
+    or c
+    jp nz, se_pair
     ld hl, (se_spsave)
     ld sp, hl
 ENDIF
+se_ret:
 IF ABI_SDCC1
     ex de, hl
     jp (hl)
 ELSE
     ret
 ENDIF
+ENDIF
+
+    SECTION bss
+IF ABI_ZSDCC
+se_nlo:
+    defb 0
+se_nhi:
+    defb 0
+ENDIF
+IF OPT_SPEED
 IF __CPU_Z80
+se_rem:
+    defb 0
 ELSE
 se_spsave:
     defw 0

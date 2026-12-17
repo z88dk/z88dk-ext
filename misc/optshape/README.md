@@ -73,10 +73,10 @@ with no math32 product is `no float`, not 0.
 
 | Task | Kernel | Reference |
 | --- | --- | --- |
-| byte-sum | wrapping sum of `n` bytes into `dst[0]` | one B-counter loop for both goals (`add a,(hl)` / `inc l` / `djnz` or `dec b` / `jp nz`: 24 T/byte on z80, 27 T on 8080, 25 T on 8085) |
-| screen-copy | stores through a `volatile` pointer | speed: 256 `ldi` on z80 (16 T/byte), SHLX pairs on 8085 (16 T/byte), `pop` / `ld (hl),r` pairs on 8080 (17 T/byte); size: `ldir` on z80, one-byte `inc l` / `inc e` B-counter on 8080 and 8085 |
-| serial-out | `__sfr __at 0xD0` | speed: 256 `outi` on z80 (16 T/byte), pop pairs on 8080 (20 T/byte) and 8085 (19 T/byte); size: one-byte `inc l` B-counter with immediate `out (n),a` |
-| lib-strlen | calls `strlen` and stores the length | speed: `cpir` on z80, straight-line `cp (hl)` / `jp z` / `inc l` on 8080 (22 T/byte) and 8085 (18 T/byte); size: `call _strlen` |
+| byte-sum | wrapping sum of `n` bytes into `dst[0]` | size: B-counter, `inc l`, page-aligned scored n. Speed: `add a,(hl)` / `inc hl`, 16-bit count (26 T/byte on z80, 27 T on 8080 and 8085) |
+| screen-copy | stores through a `volatile` pointer | z80 both goals: `ldir`, skipping n = 0. 8080/8085 size: one-byte `inc l` / `inc e` B-counter. Speed: one odd byte, then two stack pairs per trip, any n and any alignment |
+| serial-out | `__sfr __at 0xD0` | size: one-byte `inc l` B-counter, immediate `out (n),a`. Speed: z80 `otir` pages plus an `outi` unroll (eight, or four on zsdcc); 8080/8085 one stack pair per trip |
+| lib-strlen | calls `strlen` and stores the length | speed: `cpir` on z80; eight `cp (hl)` / `jp z` / `inc hl` on 8080 and 8085. Size: `call _strlen` |
 | isort | `spm_sort` of 20 `struct cvu_sprite`, then the stdcbench Y update `n` times | one `jp` sequence for both goals. Coleco signed Y, stable insertion |
 | huffman | iterative `cvu_get_huffman`, `n` symbols | register-resident walk for both goals. z80 `srl`; 8080 and 8085 `rrca` |
 | rle | `cvu_get_rle`, `n` output bytes | inlined input, `left` in C, escape in memory. One sequence for both goals |
@@ -102,35 +102,45 @@ the low 8 bits with `0xD0` and the value byte, in order.
 The proposal's z80 serial row names `out (c), a`. On this ticks model
 a single `out (c), a` is 12 T and `__sfr __at` lowers to `out (n), a`
 at 11 T, so the size loop uses the immediate port. The z80 speed
-reference is a straight chain of `outi` (16 T/byte). `otir` repeats
-that primitive at 21 T. 8080 and 8085 have only the immediate form;
-their speed reference pops a pair and issues two immediate OUTs.
+reference uses `otir` for a non-zero high byte and an `outi` unroll
+for the low byte. `outi` is 16 T and `otir` is 21 T, so the unroll
+is the faster fixed body that still fits the budget. 8080 and 8085
+have only the immediate form; their speed reference pops one pair
+and issues two immediate OUTs.
 
-The B-counter loops load the counter from the low byte of `n`, so
-they run 1..256 trips (256 loads 0 and wraps to 256 trips). The z80
-`ldi` and `outi` chains use the same low-byte rule: a low byte of 0
-runs all 256. They rely on the scored length domain (the proposal
-range 64..256; this harness produces 224..255), which the reference
-comments state per task. Byte-sum, isort, huffman and rle are the
-compute tasks. Library and I/O tasks are exempt. Screen-copy is not
-in that check. fadd and fdiv are not in it either: each runs 32
-math32 calls, and one call dwarfs the back-edge, so `LOOP_COST * n`
-does not describe the loop. The runner subtracts `LOOP_COST * n` from the speed
-reference at seed `0x1357` and requires the remainder to be under
-5 percent. Byte-sum's payload is 24 T on z80, 27 T on 8080 and 25 T
-on 8085. isort uses the measured cost of one more iteration between
-n = 225 and n = 247 (8870 / 8876 / 8847). That remainder is 88076 /
-2278966 (3.86 percent) on z80, 87771 / 2280143 on 8080 and 86600 /
-2271809 on 8085, and it includes iterations that cost less than the
-last step. Huffman uses the average payload (912 / 978 / 918),
-remainder 637 / 225901, 538 / 242104 and 560 / 227306. RLE uses
-119 / 126 / 114, remainder 1041 / 30434 (3.42 percent), 1008 / 32130
-and 1078 / 29236 (3.69 percent). A pair byte-sum was remeasured
-against this entry and still misses 5 percent at n = 247. A faster
-stack-pop sum has a smaller allowance for the same fixed entry and
-was not re-timed. The inner-loop comments in `src/ref/` and the
-"Reference candidates reviewed" section of `REPORT.md` record the
-costs, the remainders, and the sequences that were tried and rejected.
+The speed reference is the fastest general sequence whose kernel
+stays within `max(4 * size_reference_bytes, size_reference_bytes + 64)`
+for that task, CPU and ABI. Partial unrolling inside the budget is
+allowed. A straight-line chain proportional to n, and a computed-jump
+table, are not, even when they are faster. The published speed score
+uses this budgeted reference. The old fully unrolled ceilings (256
+`ldi`, 256 `outi`, 128 stack pairs, 256 `strlen` steps) are not the
+100 percent score.
+
+Size references for byte-sum, 8080/8085 screen-copy and serial-out
+keep the short page-aligned `inc l` loop. That loop sets the budget.
+It is scored on the aligned buffers with n in 224..255, and it is not
+swept. Every speed reference is general: any uint16 n, and buffers
+that are not page-aligned. The proof rebuilds each speed reference
+with 2048-byte buffers at offset 1 mod 256 and checks n = 1, 2, 7,
+64, 255, 256, 257, 512 and 1024 at seed `0x1357`. z80 screen-copy's
+size reference is `ldir`, which is already general, so it is the
+speed reference too. isort, huffman, rle, fadd and fdiv each use one
+sequence for both goals, so that sequence is general.
+
+Byte-sum, isort, huffman and rle are the compute tasks. Library and
+I/O tasks are exempt. Screen-copy is not in that check. fadd and fdiv
+are not in it either: each runs 32 math32 calls, and one call dwarfs
+the back-edge, so `LOOP_COST * n` does not describe the loop. The
+runner subtracts `LOOP_COST * n` from the speed reference at seed
+`0x1357` and requires the remainder to be at least 0 and under 5
+percent. Byte-sum's payload is 26 T on z80 and 27 T on 8080 and 8085.
+A pair unroll is about 19 T/byte and still misses 5 percent, so the
+speed reference stays one byte per trip. isort, huffman and rle use
+the measured cost of the general-pointer body. The inner-loop
+comments in `src/ref/` and the "Reference candidates reviewed"
+section of `REPORT.md` record the costs, the remainders, and the
+sequences that were tried and rejected.
 
 ### isort, Huffman and RLE
 
@@ -159,8 +169,9 @@ stay LCG bytes. The kernel sets `bit = 8` and calls the walker `n` times.
 RLE is `cvu_get_rle` from `c90base-compression.c`. The escape byte is
 a field loaded from src[0]. The harness writes `0x5A` there. The C
 does not contain the constant 253. The encoded stream takes both the
-literal return and the escape-run path, the count is never 0, and the
-stream stays on the page. Huffman and RLE are separate tasks so each
+literal return and the escape-run path, and the count is never 0.
+The reference itself advances with `inc hl` / `inc de` and a 16-bit
+count, so a stream may cross a page. Huffman and RLE are separate tasks so each
 measured kernel is one of those functions. The hand assembly is split
 the same way.
 
@@ -170,13 +181,15 @@ call. Translated to z88dk-z80asm and linked with the same prologue,
 same page and n = 247, both seeds match the host fold. The Huffman
 human kernel is 290597 T / 205 bytes (smallc and zsdcc) and 290550 T
 / 199 bytes (sdcc1). The walker is 89 bytes and the input helper is
-10. The reference is 225901 T / 188 bytes on z80 smallc and zsdcc,
-242104 / 189 on 8080, 227306 / 184 on 8085, and 225854 / 182 on sdcc1.
-The RLE human kernel is 103257 T / 176 bytes (smallc and zsdcc) and
-103210 T / 170 bytes (sdcc1). The walker is 76 bytes and the input
-helper is 10. The reference is 30434 T / 75 bytes on z80 smallc and
-zsdcc, 32130 / 75 on 8080, 29236 / 70 on 8085, and 30387 / 69 on
-sdcc1. The human kernels are slower and larger on every z80 ABI, so
+10. The reference is 241534 T / 190 bytes on z80 smallc and zsdcc,
+255717 / 195 on 8080, 243214 / 190 on 8085, and 241487 / 184 on sdcc1.
+The node bytes are copied once onto a page-aligned table; the stream
+and the output pointer are ordinary 16-bit increments. The RLE human
+kernel is 103257 T / 176 bytes (smallc and zsdcc) and 103210 T / 170
+bytes (sdcc1). The walker is 76 bytes and the input helper is 10. The
+reference is 31432 T / 91 bytes on z80 smallc and zsdcc, 32170 / 91
+on 8080, 30972 / 86 on 8085, and 31385 / 85 on sdcc1. The human kernels
+are slower and larger on every z80 ABI, so
 the reference keeps one portable sequence per task for both goals.
 8080 and 8085 have no IY form of those routines. isort has no hand
 assembly in that set. Its reference is the lowering of `spm_sort`.

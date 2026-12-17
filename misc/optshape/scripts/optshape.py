@@ -29,6 +29,10 @@ PROOF = Path(os.environ.get("OPTSHAPE_PROOF", BUILD / "proof"))
 
 SEEDS = (0x1357, 0xACE1)
 PUBLISHED_SEED = 0x1357
+# Proof-only lengths. Buffers for these runs are 2048 bytes at offset 1 mod 256.
+SWEEP_NS = (1, 2, 7, 64, 255, 256, 257, 512, 1024)
+SWEEP_FILL = 2048
+SWEEP_SEED = 0x1357
 COUNTER = 999999999
 PORT = 0xD0
 PRESETS = ("minsize", "size", "speed", "aggressive")
@@ -67,38 +71,31 @@ TASK_DEFS = (
     "TASK_FADD",
     "TASK_FDIV",
 )
-# Effective per-byte cost of the SPEED reference loop, in the ticks model,
-# for the 5 percent entry note. The accepted byte-sum loop is the single
-# B-counter loop (add a,(hl) / inc l / djnz on z80, dec b / jp nz on
-# 8080 and 8085). bench_src is page-aligned, so inc l is 24 T per taken
-# byte on z80, 27 T on 8080 (inc r costs the same as inc hl there) and
-# 25 T on 8085. The last trip is a few T cheaper, which this effective
-# cost absorbs the same way the earlier reviews did.
+# Effective per-byte cost of the SPEED reference, in the ticks model,
+# for the 5 percent entry note. ticks - LOOP_COST * n at n=247 must sit
+# in [0, 0.05 * ticks). Costs are the measured (ticks(247)-ticks(225))/22
+# slope, rounded down onto an integer that still leaves a positive
+# remainder under 5 percent. Byte-sum is the single-byte inc hl loop:
+# z80 add/inc hl/djnz = 26, 8080 and 8085 add/inc hl/dec b/jp nz = 27.
 LOOP_COST = {
-    # inc l B-counter: z80 add a,(hl)/inc l/djnz = 24,
-    # 8080 keeps 27 (inc r costs the same as inc hl),
-    # 8085 add a,(hl)/inc l/dec b/jp nz = 25.
-    ("byte-sum", "z80"): 24.0,
+    ("byte-sum", "z80"): 26.0,
     ("byte-sum", "8080"): 27.0,
-    ("byte-sum", "8085"): 25.0,
-    # Per-iteration payload of the speed reference, filled once the
-    # reference ticks are known. The 5 percent check is
-    # ticks - LOOP_COST * n, so this is the inner update, not the entry.
-    # isort: measured cost of one more iteration between n=225 and n=247.
-    # The residual (entry, plus iterations that cost less than that) is under
-    # 5 percent: z80 88076/2278966, 8080 87771/2280143, 8085 86600/2271809.
-    ("isort", "z80"): 8870.0,
-    ("isort", "8080"): 8876.0,
-    ("isort", "8085"): 8847.0,
-    # huffman and rle: average payload leaving a few hundred T for entry.
-    # huffman residuals at n=247: z80 637/225901, 8080 538/242104, 8085 560/227306.
-    # rle residuals: z80 1041/30434, 8080 1008/32130, 8085 1078/29236.
-    ("huffman", "z80"): 912.0,
-    ("huffman", "8080"): 978.0,
-    ("huffman", "8085"): 918.0,
-    ("rle", "z80"): 119.0,
+    ("byte-sum", "8085"): 27.0,
+    # isort marginal cost between n=225 and n=247 after the 16-bit
+    # counters. z80 8866.36, 8080 8871.59, 8085 8846.23.
+    ("isort", "z80"): 8866.0,
+    ("isort", "8080"): 8871.0,
+    ("isort", "8085"): 8846.0,
+    # huffman average at n=247 (marginal bits in the 225..247 window cost
+    # more than the mean, so the mean is what keeps the remainder positive):
+    # z80 241534/247, 8080 255717/247, 8085 243214/247.
+    ("huffman", "z80"): 977.0,
+    ("huffman", "8080"): 1035.0,
+    ("huffman", "8085"): 984.0,
+    # rle inc hl / inc de, 16-bit count. Slope 123.27 / 126.27 / 121.55.
+    ("rle", "z80"): 123.0,
     ("rle", "8080"): 126.0,
-    ("rle", "8085"): 114.0,
+    ("rle", "8085"): 121.0,
 }
 # Compute tasks whose speed reference must keep entry/exit under 5 percent.
 # fadd and fdiv run 32 library calls, not n byte steps, so the n-based
@@ -347,7 +344,7 @@ def huffman_structural() -> set[int]:
     return slots
 
 
-def decode_huffman(buf: list[int], n: int) -> tuple[list[int], int]:
+def decode_huffman(buf: list[int], n: int, limit: int | None = None) -> tuple[list[int], int]:
     """cvu_get_huffman_iterative, n times. Returns symbols and the stream end."""
     bit = 8
     buffer = 0
@@ -362,7 +359,7 @@ def decode_huffman(buf: list[int], n: int) -> tuple[list[int], int]:
                 raise SystemExit("huffman walk did not terminate")
             buffer = (buffer >> 1) & 0xFF
             if bit == 8:
-                if ip >= 256:
+                if ip >= (len(buf) if limit is None else limit):
                     raise SystemExit("huffman stream left the page")
                 buffer = buf[ip]
                 ip += 1
@@ -381,7 +378,7 @@ def decode_huffman(buf: list[int], n: int) -> tuple[list[int], int]:
     return out, ip
 
 
-def encode_rle(lcg: list[int], n: int) -> tuple[list[int], int]:
+def encode_rle(lcg: list[int], n: int, limit: int = 256) -> tuple[list[int], int]:
     """Harness RLE stream. Returns the source page and how many LCG bytes were used."""
     out = lcg[:]
     scratch = lcg[:]
@@ -395,7 +392,7 @@ def encode_rle(lcg: list[int], n: int) -> tuple[list[int], int]:
         if value == RLE_ESCAPE:
             value ^= 1
         if (produced & 15) == 0 and produced + 4 <= n:
-            if ip + 3 > 256:
+            if ip + 3 > limit:
                 raise SystemExit("rle stream left the page")
             out[ip] = RLE_ESCAPE
             out[ip + 1] = 4
@@ -403,7 +400,7 @@ def encode_rle(lcg: list[int], n: int) -> tuple[list[int], int]:
             ip += 3
             produced += 4
         else:
-            if ip >= 256:
+            if ip >= limit:
                 raise SystemExit("rle stream left the page")
             out[ip] = value
             ip += 1
@@ -411,7 +408,7 @@ def encode_rle(lcg: list[int], n: int) -> tuple[list[int], int]:
     return out, sp
 
 
-def decode_rle(buf: list[int], n: int) -> list[int]:
+def decode_rle(buf: list[int], n: int, limit: int | None = None) -> list[int]:
     escape = buf[0]
     ip = 1
     left = 0
@@ -422,14 +419,14 @@ def decode_rle(buf: list[int], n: int) -> list[int]:
             left = (left - 1) & 0xFF
             out.append(buffer)
             continue
-        if ip >= 256:
+        if ip >= (len(buf) if limit is None else limit):
             raise SystemExit("rle read left the page")
         nxt = buf[ip]
         ip += 1
         if nxt != escape:
             out.append(nxt)
             continue
-        if ip + 1 >= 256:
+        if ip + 1 >= (len(buf) if limit is None else limit):
             raise SystemExit("rle run left the page")
         left = buf[ip]
         buffer = buf[ip + 1]
@@ -476,11 +473,11 @@ def isort_output(buf: list[int], n: int) -> list[int]:
     return order + sprites
 
 
-def prepare_host(seed: int, task: str) -> tuple[int, list[int]]:
-    n = 224 + (seed & 0x1F)
+def prepare_host(seed: int, task: str, n_override: int | None = None, fill: int = 256) -> tuple[int, list[int]]:
+    n = 224 + (seed & 0x1F) if n_override is None else n_override
     state = seed & 0xFFFF
-    buf = [0] * 256
-    for i in range(256):
+    buf = [0] * fill
+    for i in range(fill):
         state = step_lcg(state)
         buf[i] = state & 0xFF
     if task == "lib-strlen":
@@ -491,7 +488,7 @@ def prepare_host(seed: int, task: str) -> tuple[int, list[int]]:
     elif task == "huffman":
         patch_huffman(buf)
     elif task == "rle":
-        buf, _used = encode_rle(buf, n)
+        buf, _used = encode_rle(buf, n, limit=fill)
     elif task in FLOAT_NAMES:
         buf = encode_f32(buf)
     return n, buf
@@ -711,7 +708,7 @@ def flags_for(table: dict, compiler: str, cpu: str, preset: str) -> list[str] | 
     return flags
 
 
-def defines_for(abi: str, task_def: str, cpu: str, goal: str = "size") -> dict[str, int]:
+def defines_for(abi: str, task_def: str, cpu: str, goal: str = "size", sweep: bool = False) -> dict[str, int]:
     defs = {
         "ABI_SMALLC": 1 if abi == "smallc" else 0,
         "ABI_ZSDCC": 1 if abi == "zsdcc" else 0,
@@ -719,6 +716,8 @@ def defines_for(abi: str, task_def: str, cpu: str, goal: str = "size") -> dict[s
         "__CPU_Z80": 1 if cpu == "z80" else 0,
         # Speed and size references may be different sequences in one file.
         "OPT_SPEED": 1 if goal == "speed" else 0,
+        # Proof image: patched n, 2048-byte buffers at offset 1 mod 256.
+        "SWEEP": 1 if sweep else 0,
     }
     for name in TASK_DEFS:
         defs[name] = 1 if name == task_def else 0
@@ -855,7 +854,7 @@ def convert_sdcc(text: str) -> str:
     return "\n".join(out)
 
 
-def link_image(name: str, cpu: str, abi: str, task_def: str, units: list[Path], goal: str = "size", math32: bool = False) -> tuple[Path, dict[str, int], bytearray]:
+def link_image(name: str, cpu: str, abi: str, task_def: str, units: list[Path], goal: str = "size", math32: bool = False, sweep: bool = False) -> tuple[Path, dict[str, int], bytearray]:
     work = BUILD / name
     if work.exists():
         shutil.rmtree(work)
@@ -872,7 +871,7 @@ def link_image(name: str, cpu: str, abi: str, task_def: str, units: list[Path], 
         f"-o{image_bin}",
         f"-I{REF}",
     ]
-    for key, value in defines_for(abi, task_def, cpu, goal).items():
+    for key, value in defines_for(abi, task_def, cpu, goal, sweep).items():
         argv.append(f"-D{key}={value}")
     if math32:
         argv.extend(math32_link_args(cpu))
@@ -981,15 +980,20 @@ def read_log(path: Path) -> list[tuple[int, int]]:
     return rows
 
 
-def patch_and_run(cpu: str, work: Path, syms: dict[str, int], image: bytearray, seed: int, task: str, timed: bool) -> dict:
+def patch_and_run(cpu: str, work: Path, syms: dict[str, int], image: bytearray, seed: int, task: str, timed: bool, n_override: int | None = None, fill: int = 256) -> dict:
     patched = bytearray(image)
     addr = syms["_bench_seed"]
     patched[addr] = seed & 0xFF
     patched[addr + 1] = (seed >> 8) & 0xFF
-    blob = work / f"seed_{seed:04x}.bin"
+    if n_override is not None:
+        naddr = syms["_bench_n"]
+        patched[naddr] = n_override & 0xFF
+        patched[naddr + 1] = (n_override >> 8) & 0xFF
+    tag = f"{seed:04x}" if n_override is None else f"{seed:04x}_n{n_override}"
+    blob = work / f"seed_{tag}.bin"
     blob.write_bytes(patched)
-    ram = work / f"seed_{seed:04x}.ram"
-    log_path = work / f"seed_{seed:04x}.log" if task == "serial-out" else None
+    ram = work / f"seed_{tag}.ram"
+    log_path = work / f"seed_{tag}.log" if task == "serial-out" else None
     if log_path is not None and log_path.exists():
         log_path.unlink()
     ticks_n = None
@@ -1003,7 +1007,7 @@ def patch_and_run(cpu: str, work: Path, syms: dict[str, int], image: bytearray, 
     result = None
     if ram.is_file() and ram.stat().st_size >= syms["_bench_result"] + 2:
         result = read_word(ram, syms["_bench_result"])
-    n, buf = prepare_host(seed, task)
+    n, buf = prepare_host(seed, task, n_override, fill)
     expected = expect_result(task, n, buf)
     log_ok = True
     if task == "serial-out":
@@ -1074,18 +1078,24 @@ def check_float_map(task_name: str, syms: dict[str, int], where: str) -> None:
         fail(f"{where} map references printf")
 
 
-def build_reference(task_name: str, task_def: str, cpu: str, abi: str, asm_name: str, goal: str) -> dict:
+def build_reference(task_name: str, task_def: str, cpu: str, abi: str, asm_name: str, goal: str, sweep: bool = False) -> dict:
     slug = f"ref_{task_name}_{cpu}_{abi}_{Path(asm_name).stem}_{goal}"
+    if sweep:
+        slug += "_sweep"
     units = [SRC / "harness.asm", SRC / "runtime.asm", REF / asm_name]
     work, syms, image = link_image(
-        slug, cpu, abi, task_def, units, goal, math32=task_name in FLOAT_NAMES
+        slug, cpu, abi, task_def, units, goal, math32=task_name in FLOAT_NAMES, sweep=sweep
     )
     check_float_map(task_name, syms, f"reference {task_name} {cpu} {abi} {goal}")
+    # A sweep image does not derive n. The unpatched word is 0, and a
+    # strlen plant of 65535 steps would walk off the buffer. The caller
+    # patches every proof length itself.
     runs = {}
-    for seed in SEEDS:
-        runs[seed] = patch_and_run(
-            cpu, work, syms, image, seed, task_name, timed=(seed == PUBLISHED_SEED)
-        )
+    if not sweep:
+        for seed in SEEDS:
+            runs[seed] = patch_and_run(
+                cpu, work, syms, image, seed, task_name, timed=(seed == PUBLISHED_SEED)
+            )
     return {
         "work": work,
         "syms": syms,
@@ -1202,6 +1212,53 @@ def main() -> int:
                                 f"{task_name} {cpu} {abi} remainder {remainder} "
                                 f"of {published['ticks']} is outside the 5 percent rule"
                             )
+
+    size_bytes: dict[tuple, int] = {}
+    speed_bytes: dict[tuple, int] = {}
+    for task_name, cpu, abi, goal, rec, _published in ref_rows:
+        slot = size_bytes if goal == "size" else speed_bytes
+        slot[(task_name, cpu, abi)] = rec["kernel_bytes"]
+    for key, nbytes in sorted(speed_bytes.items()):
+        base = size_bytes.get(key)
+        if not base:
+            continue
+        cap = max(4 * base, base + 64)
+        if nbytes > cap:
+            fail(
+                f"speed budget {key[0]} {key[1]} {key[2]}: "
+                f"{nbytes} bytes > {cap} (size reference {base})"
+            )
+
+    print("reference sweep", flush=True)
+    for task_name, _c_name, task_def, speed_asm, _size_asm in TASKS:
+        for abi in ("smallc", "zsdcc", "sdcc1"):
+            cpus = CPUS if abi == "smallc" else ("z80",)
+            for cpu in cpus:
+                if task_name in FLOAT_NAMES and not has_math32(cpu):
+                    continue
+                print(f"sweep {task_name} {cpu} {abi}", flush=True)
+                try:
+                    swept = build_reference(
+                        task_name, task_def, cpu, abi, speed_asm, "speed", sweep=True
+                    )
+                except RuntimeError as exc:
+                    fail(str(exc))
+                    continue
+                # build_reference does not return the image. An unpatched
+                # sweep word is n=0; the caller loads the blob and patches
+                # each proof length itself.
+                image = load_image(swept["work"] / "image.bin", swept["syms"])
+                for n_len in SWEEP_NS:
+                    run_s = patch_and_run(
+                        cpu, swept["work"], swept["syms"], image,
+                        SWEEP_SEED, task_name, False, n_len, SWEEP_FILL,
+                    )
+                    if not run_s["ok"]:
+                        fail(
+                            f"sweep {task_name} {cpu} {abi} n={n_len} "
+                            f"got {run_s['result']} expected {run_s['expected']} "
+                            f"log={run_s['log_ok']}"
+                        )
 
     rows = []
     seen_build: set[tuple] = set()
@@ -1417,7 +1474,7 @@ def write_report(versions, git_head, ref_rows, rows, indexes, float_indexes, bro
     a("")
     a("```")
     a("zcc +z80 -clib=classic -compiler=sccz80 -mz80 -O2 --opt-code-speed -c -o kernel.o src/kernels/byte_sum.c")
-    a("z88dk-z80asm -mz80 -b -m -s -Obuild -oimage.bin -I src/ref -DABI_SMALLC=1 -DABI_ZSDCC=0 -DABI_SDCC1=0 -D__CPU_Z80=1 -DOPT_SPEED=1 -DTASK_BYTE_SUM=1 -DTASK_SCREEN=0 -DTASK_SERIAL=0 -DTASK_STRLEN=0 -DTASK_ISORT=0 -DTASK_HUFFMAN=0 -DTASK_RLE=0 -DTASK_FADD=0 -DTASK_FDIV=0 src/harness.asm src/runtime.asm kernel.o")
+    a("z88dk-z80asm -mz80 -b -m -s -Obuild -oimage.bin -I src/ref -DABI_SMALLC=1 -DABI_ZSDCC=0 -DABI_SDCC1=0 -D__CPU_Z80=1 -DOPT_SPEED=1 -DSWEEP=0 -DTASK_BYTE_SUM=1 -DTASK_SCREEN=0 -DTASK_SERIAL=0 -DTASK_STRLEN=0 -DTASK_ISORT=0 -DTASK_HUFFMAN=0 -DTASK_RLE=0 -DTASK_FADD=0 -DTASK_FDIV=0 src/harness.asm src/runtime.asm kernel.o")
     a("z88dk-ticks -mz80 -x image.map -pc 0 -start bench_begin -end bench_end -counter 999999999 image.1357.bin")
     a("z88dk-ticks -mz80 -x image.map -pc 0 -end bench_done -counter 999999999 -output seed.ram image.1357.bin")
     a("```")
@@ -1434,6 +1491,7 @@ def write_report(versions, git_head, ref_rows, rows, indexes, float_indexes, bro
     a("When this report is committed together with those sources, that HEAD is the parent of the adding commit. The digest is the revision the table uses.")
     a(f"Published seed `0x1357` gives n = {n_pub}. Deletion seed `0xACE1` gives n = {n_alt}. Both are in 64..256.")
     a("Score is `100 * reference / measured`, rounded half up to one decimal. A checksum miss or a counter hit scores 0. A correct result better than the reference is an oracle fault and is not published as a score above 100.")
+    a("Speed references are also run with `-DSWEEP=1`: 2048-byte buffers at offset 1 mod 256, seed `0x1357`, and n in 1, 2, 7, 64, 255, 256, 257, 512, 1024. A miss is a failure of this run. The short `inc l` size references are not swept. They set the speed budget and are scored on the page-aligned buffers only.")
     a("")
     a("## Reference self-check")
     a("")
@@ -1530,30 +1588,53 @@ def write_report(versions, git_head, ref_rows, rows, indexes, float_indexes, bro
     measured_cells = len(rows) - absent - no_float
     a("## Reference candidates reviewed")
     a("")
-    a(f"Third review. Accepted sequences below passed both seeds on z88dk-ticks. This run has {measured_cells} measured cells, {absent} absent rows and {no_float} no-float rows ({len(rows)} rows in the compiler table) and {len(FAILURES)} failures. The second review's published baseline at n = 247 is the comparison point. `compilers.toml` was checked against the z80-bench preset copy and left unchanged: a tighter reference lowers compiler scores, and a compiler that beat one would be an oracle fault.")
+    def ref_cell(task: str, cpu: str, abi: str, goal: str) -> tuple[int | None, int | None]:
+        for task_name, cpu_r, abi_r, goal_r, rec, published in ref_rows:
+            if (task_name, cpu_r, abi_r, goal_r) == (task, cpu, abi, goal) and published.get("ticks"):
+                return published["ticks"], rec["kernel_bytes"]
+        return None, None
+
+    def speed_bits(task: str) -> str:
+        parts = []
+        for cpu, abi in (("z80", "smallc"), ("8080", "smallc"), ("8085", "smallc"), ("z80", "zsdcc"), ("z80", "sdcc1")):
+            ticks_n, nbytes = ref_cell(task, cpu, abi, "speed")
+            if ticks_n is None:
+                continue
+            extra = ""
+            if task in COMPUTE_TASKS and abi == "smallc":
+                remainder = ticks_n - LOOP_COST[(task, cpu)] * n_pub
+                extra = f", remainder {remainder:.0f} ({100 * remainder / ticks_n:.2f} percent)"
+            parts.append(f"{cpu} {abi} {ticks_n} T / {nbytes} bytes{extra}")
+        return "; ".join(parts)
+
+    a(f"Speed references are the fastest general sequence inside `max(4 * size_reference_bytes, size_reference_bytes + 64)` for that task, CPU and ABI. This run has {measured_cells} measured cells, {absent} absent rows and {no_float} no-float rows ({len(rows)} rows in the compiler table) and {len(FAILURES)} failures. `compilers.toml` was not retuned. A correct compiler cell faster than its reference is an oracle fault.")
     a("")
-    a("Accepted, smallc at n = 247 unless another ABI is named. Ticks are the speed reference, then the size reference.")
+    a("The speed body is correct for any uint16 n and for a buffer at any address. The proof sweep covers n = 1, 2, 7, 64, 255, 256, 257, 512 and 1024 on 2048-byte buffers at offset 1 mod 256. Size references for byte-sum, 8080/8085 screen-copy and serial-out keep the short page-aligned `inc l` loop. That loop sets the budget and is not the speed score. z80 screen-copy's size reference is `ldir`, so it is the speed reference as well. isort, huffman, rle, fadd and fdiv use one sequence for both goals, and that sequence is general.")
     a("")
-    a("- Entry: smallc and zsdcc walk the argument block once (18 bytes; the three-walk entry was 23). 8085 smallc uses `ld de,sp+*` / `ld hl,(de)` / `ex (sp),hl` (13 bytes, LDSI and LHLX at 10 T). sdcccall(1) stays the 10-byte entry. Caller-cleanup blocks that are popped are pushed back.")
-    a("- byte-sum, both goals: `add a,(hl)` / `inc l` / `djnz` on z80 (24 T, 6 byte loop) and `dec b` / `jp nz` on 8080 (27 T, `inc r` costs the same as `inc hl`) and 8085 (25 T). Page-aligned `bench_src` keeps `inc l` inside the 256-byte buffer for n = 1..256. z80 6207 T / 28 bytes, remainder 279 (4.49 percent), was 6727 / 33. 8080 6950 / 30, remainder 281 (4.04 percent), was 6975 / 35. 8085 6445 / 25, remainder 270 (4.19 percent), was 6979 / 35. sdcc1 6160 / 22, remainder 232 (3.77 percent), was 6654 / 22.")
-    a("- screen-copy, z80: size stays `ldir` (21 T, 2 bytes) at 5447 T / 22 bytes, was 5473 / 27, the difference being the shorter prologue. sdcc1 size is unchanged at 5400 / 16. Speed is a chain of 256 `ldi` (2 bytes, 16 T), entered with `add ix,bc` / `jp (ix)`. A low byte of 0 runs all 256, which is n = 256. smallc 4288 T, was 5473. sdcc1 4241 T, was 5400. One `ldi` plus a jump is 26 T and still loses.")
-    a("- screen-copy, 8085 speed: one odd byte, then 128 `pop hl` / `ld (de),hl` / `inc de` / `inc de` pairs (4 bytes, 32 T, 16 T/byte) and no loop-back. `jp (hl)` enters the chain. The caller's SP is saved in the code section and restored before the return. 4434 T / 576 bytes, was 7773 / 78. 8080 has no SHLX. Its chain is `pop bc` / `ld (hl),c` / `inc hl` / `ld (hl),b` / `inc hl` (5 bytes, 34 T, 17 T/byte). `jp (hl)` is the only computed jump and the chain needs HL as the destination, so the entry patches one `jp`. 4807 T / 738 bytes, was 7355 / 78. n = 0 copies nothing; n = 256 is 128 pairs. Size loops are the one-byte B counter with `inc l` / `inc e`: 8080 9898 T / 29 bytes (was 9923 / 34), 8085 9147 / 24 (was 10175 / 34).")
-    a("- serial-out, z80 speed: a chain of 256 `outi` (2 bytes, 16 T). C is loaded with 0xD0 after `add ix,bc`. `outi` leaves DE alone, so sdcccall(1) can keep the return address there. smallc 4246 T, was 5450 (`otir` at 21 T). zsdcc 4292 T. sdcc1 4183 T, was 5364. `otir` puts the post-decrement B on the high address byte; immediate `out (n),a` puts A there. The checker compares the low 8 bits.")
-    a("- serial-out, 8080 and 8085 speed: one odd byte, then 128 `pop bc` / `ld a,c` / `out (0xD0),a` / `ld a,b` / `out (0xD0),a` pairs (7 bytes). 8080 is 40 T (20 T/byte), 5410 T, was 6831. 8085 is 38 T (19 T/byte), 5170 T, was 6995. A byte loop of `ld a,(hl)` / `out` / `inc l` is 22 T on 8080 and 21 T on 8085. Size is that byte loop with a pop/push entry: z80 smallc 8850 T / 14 bytes (was 9367 / 23), zsdcc 8892 / 17 (was 9367 / 23), sdcc1 8787 / 12 (was 9281 / 12). 8080 9350 / 16 (was 9370 / 25). 8085 8860 / 16 (was 9372 / 25).")
-    a("- lib-strlen speed: z80 keeps `cpir` (non-match 21 T, match 16 T). A `cp` / `jp` / `inc l` unroll is also 21 T per continuing byte and loses the 16 T match. smallc 5518 T / 36 bytes, was 5544 / 41. sdcc1 stays 5471 / 30. 8080 and 8085 have no `cpir`. One `xor a`, then 256 copies of `cp (hl)` / `jp z` / `inc l` (5 bytes, A stays 0). 8080 is 22 T, 5750 T / 1312 bytes, was 7369 / 63. 8085 is 18 T, 4755 / 1307, was 6881 / 63. The length is still the pointer difference, not n - 1.")
-    a("- lib-strlen size: `call _strlen`, body in `code_lib`. 8085 smallc is LDSI / LHLX / SHLX, 10193 T / 16 bytes, was 10275 / 22. z80 and 8080 smallc stay on `l_gint6sp` at 22 bytes (11007 and 10510 T). zsdcc pops the caller-cleanup block, pushes it back, and calls, 10961 T / 19 bytes, was 11061 / 28. sdcc1 drops the unused length load, 10816 T / 12 bytes, was 10874 / 20, and still pops n.")
-    a("- Harness: the destination is prefilled with the complement of the source, so a store skipped because the byte is 0xFF fails seed 0x1357 (that seed has 0xFF at index 39; a constant 0xFF prefill did not). 0xACE1 has no 0xFF in range, so a skip-0xFF kernel is correct for that input and still passes it; the cell fails because both seeds are required. `bench_src` and `bench_dst` are page-aligned. The old 8080/8085 quad `rar` chain reloaded the original high byte and yielded 192 quads at n = 256; it is gone. The new speed chains were checked at n = 1, 2, 3, 4, 128, 224, 254, 255 and 256. The screen checksum is a do-while, so n = 0 is not a meaningful empty-copy test. Low-byte B counters and the z80 chains treat a low byte of 0 as 256, which is n = 256 and not n = 0.")
-    a("- Runner: the summary prints measured cells and absent rows separately. `oracle_fault` is called for every scored cell and is self-tested at startup (faster, tie, slower, and the half-up boundaries).")
+    a(f"- byte-sum speed: `add a,(hl)` / `inc hl` and a 16-bit count. z80 is 26 T (`djnz`), 8080 and 8085 are 27 T (`dec b` / `jp nz`). The size loop stays `inc l` on the scored page. {speed_bits('byte-sum')}.")
+    a("- screen-copy speed, z80: `ldir`, with n = 0 skipped because `ldir` of length 0 copies 65536 bytes. One `ldi` plus a jump is 26 T and loses to `ldir`. " + speed_bits("screen-copy") + ".")
+    a("- screen-copy speed, 8080 and 8085: one odd byte, then two stack pairs per trip. The pair count is 16-bit, pointers use `inc hl` / `inc de`, and the caller's SP is saved and restored. 8085 stores with `ld (de),hl` (32 T per pair). 8080 stores a popped pair through HL (34 T per pair) because it has no `ld (de),hl` and no `ld sp,de`. A four-pair body does not fit the budget. The size loops stay the one-byte `inc l` / `inc e` B-counter.")
+    a("- serial-out speed, z80: a non-zero high byte emits 256-byte `otir` pages. The low byte is eight `outi` per trip on smallc and sdcccall(1), and four on zsdcc, then `otir` for the remainder. `outi` leaves DE alone, so sdcccall(1) keeps its return address there. Eight `outi` does not fit the zsdcc budget. " + speed_bits("serial-out") + ".")
+    a("- serial-out speed, 8080 and 8085: one odd byte, then one stack pair and two immediate OUTs per trip. A two-pair body does not fit the 80-byte budget. The size loop stays `inc l` and `out (n),a`.")
+    a("- lib-strlen speed: z80 keeps `cpir` (non-match 21 T, match 16 T), which already has no page-alignment assumption. 8080 and 8085 use eight `cp (hl)` / `jp z` / `inc hl` and then jump back. The matching compare does not increment, and the length is the pointer difference. A 256-step `inc l` chain does not fit the budget. " + speed_bits("lib-strlen") + ".")
+    a("- lib-strlen size: `call _strlen` in `src/runtime.asm`. The body stays in `code_lib`, so it is not kernel bytes. The runtime scan uses `inc hl`.")
+    a("- Entry: smallc and zsdcc walk the argument block once (18 bytes). 8085 smallc uses LDSI / LHLX (13 bytes). sdcccall(1) stays the 10-byte entry. Caller-cleanup blocks that are popped are pushed back. Serial keeps its own per-ABI entry so the speed body can see both bytes of n.")
+    a("- Harness: the destination is prefilled with the complement of the source, so a store skipped because the byte is 0xFF fails seed 0x1357 (that seed has 0xFF at index 39). The scored buffers are page-aligned and 256 bytes. The sweep buffers are 2048 bytes at offset 1 mod 256. Screen-copy skips n = 0. A low-byte B-counter is only the size reference, where the scored n fits in one byte.")
+    a("- Runner: speed kernel bytes above the budget fail the prove. `oracle_fault` is called for every scored cell and is self-tested at startup (faster, tie, slower, and the half-up boundaries).")
     a("")
-    a("Rejected:")
+    a("Rejected as the speed score, kept only as an unbudgeted ceiling from the previous reference at n = 247:")
     a("")
-    a("- Byte-sum pair loop, remeasured with this prologue at n = 247, both seeds correct: z80 4623 T (remainder 6.50 percent at 17.5 T/byte), 8080 5128 T (6.07 percent at 19.5 T/byte), 8085 4742 T (6.24 percent at 18 T/byte). The 5 percent rule still fails. A faster stack-pop sum has a smaller allowance for the same fixed entry, so it fails too; it was not re-timed. The second review's quad and eight-byte naive unrolls stay rejected on that rule. The chains accepted above are `ldi`, `outi`, SHLX and `pop`, not a longer copy of the naive byte body.")
-    a("- One `ldi` or `outi` plus a jump (16 + 10) loses to `ldir` / `otir` (21) and to the straight chains (16). `cpir` on 8080 stays rejected: it is not an 8080 instruction, and the second review measured it slower than the pointer scan. `otir` as the z80 serial size reference stays larger than the 14-byte size loop. Guarded n = 0 B-counter loops stay larger than the unguarded 1..256 form. Computing strlen from n stays rejected. Popping a caller-cleanup block and not pushing it back stays rejected; the size entries that pop also push.")
-    a("- `pop af` as the zsdcc serial length does not work. The low byte of n lands in F, and `push af` rebuilds flags, so the stacked word is not preserved and the counter is the high byte. `ex (sp),hl` reads the low byte and passed both seeds. An 8085 `ld hl,(de)` word scan was not timed: the load is 10 T and each byte still needs a zero test, which does not beat `cp (hl)` at 7 T.")
+    a("- z80 screen-copy, 256 `ldi` entered by `add ix,bc` / `jp (ix)`: 4288 T / 547 bytes (smallc), 4241 T / 541 bytes (sdcc1). `ldir` is the speed reference.")
+    a("- z80 serial-out, 256 `outi`: 4246 T / 539 bytes (smallc), 4292 / 543 (zsdcc), 4183 / 537 (sdcc1).")
+    a("- 8085 screen-copy, 128 SHLX pairs and no loop-back: 4434 T / 576 bytes. 8080, 128 `pop bc` pairs: 4807 T / 738 bytes.")
+    a("- 8080 serial-out, 128 pop pairs: 5410 T. 8085, the same shape: 5170 T.")
+    a("- 8080 lib-strlen, 256 `cp (hl)` / `jp z` / `inc l`: 5750 T / 1312 bytes. 8085: 4755 T / 1307 bytes.")
+    a("- Byte-sum pair loop, both seeds correct, still outside the 5 percent rule: z80 4623 T (6.50 percent at 17.5 T/byte), 8080 5128 T (6.07 percent at 19.5 T/byte), 8085 4742 T (6.24 percent at 18 T/byte). A faster stack-pop sum has a smaller allowance for the same fixed entry. The speed reference stays one `inc hl` per byte.")
+    a("- One `ldi` or `outi` plus a jump loses to `ldir` / `otir`. `cpir` is not an 8080 instruction. Computing strlen from n stays rejected. `pop af` as the zsdcc serial length parks the low byte in F.")
     a("")
     a("## Review delta")
     a("")
-    a("Baseline is the second review at 586468b, n = 247 / 225. Same-length speed ticks, smallc: byte-sum z80 6727 -> 6207, 8080 6975 -> 6950, 8085 6979 -> 6445; screen-copy z80 5473 -> 4288, 8080 7355 -> 4807, 8085 7773 -> 4434; serial-out z80 5450 -> 4246, 8080 6831 -> 5410, 8085 6995 -> 5170; lib-strlen z80 5544 -> 5518, 8080 7369 -> 5750, 8085 6881 -> 4755. Size kernel bytes shrink where the entry or the call shrank (byte-sum z80 33 -> 28, serial-out z80 23 -> 14, lib-strlen zsdcc 28 -> 19, sdcc1 20 -> 12, 8085 smallc 22 -> 16). An intermediate 16-bit fix of the old quad shift added 8 to 10 T at n = 247 and was replaced by the chains above. Second-review slice indexes for scale: 80cc z80 size 49.9 speed 35.2, 8080 size 54.8 speed 43.8, 8085 size 67.0 speed 45.1; zsdcc z80 size 73.0 speed 20.8. This run's indexes are in the table above.")
+    a("The previous speed references for screen-copy, serial-out and 8080/8085 lib-strlen were the straight-line ceilings listed above. This run scores against the budgeted general sequences. The reference table has the new ticks and kernel bytes. Size ticks for the `inc l` loops are unchanged. z80 screen-copy size and speed are both `ldir`, with an n = 0 skip. `compilers.toml` is unchanged. This run's indexes are in the table above.")
     a("")
     a("## isort, Huffman and RLE")
     a("")

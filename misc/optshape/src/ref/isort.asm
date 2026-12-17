@@ -8,15 +8,14 @@
 ; stride 4. The compare uses (stored + 32): that unsigned order is
 ; the signed Coleco order, and an equal key stops the shift.
 ;
-; % 20 is a running counter, % 8 is AND 7. The C source keeps both
-; remainder operators. jp is used on every CPU (jr and djnz are not
-; 8080 or 8085 instructions; a taken jp is also cheaper than a taken
-; jr on z80).
+; % 20 is a running counter, % 8 is AND 7 of the low byte of i, which
+; is i % 8 for every uint16 i. i and n are full 16-bit counts. jp is
+; used on every CPU (jr and djnz are not 8080 or 8085 instructions; a
+; taken jp is also cheaper than a taken jr on z80).
 
     INCLUDE "prologue.inc"
 
-    ld a, c
-    ld (is_n), a
+    ld (is_n), bc
     ld de, is_sprites
     ld b, 80
 is_copy:
@@ -37,14 +36,19 @@ is_id:
     jp nz, is_id
     xor a
     ld (is_i), a
+    ld (is_i+1), a
     ld (is_m), a
 
 is_outer:
-    ld a, (is_n)
-    ld b, a
     ld a, (is_i)
-    cp b
+    ld hl, is_n
+    cp (hl)
+    jp nz, is_go
+    ld a, (is_i+1)
+    inc hl
+    cp (hl)
     jp z, is_done
+is_go:
     ld a, (is_m)
     add a, a
     add a, a
@@ -99,6 +103,9 @@ is_m_ok:
     ld (is_m), a
     call is_sort
     ld hl, is_i
+    inc (hl)
+    jp nz, is_outer
+    inc hl
     inc (hl)
     jp is_outer
 
@@ -197,9 +204,9 @@ is_sprites:
 is_list:
     defs 20
 is_n:
-    defb 0
+    defw 0
 is_i:
-    defb 0
+    defw 0
 is_m:
     defb 0
 so_i:

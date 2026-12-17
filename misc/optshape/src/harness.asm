@@ -96,6 +96,10 @@ bench_done:
 ; kernel that skips 0xFF stores matches both seeds. The complement
 ; differs from the source at every index, including 0 and 0xFF.
 bench_prepare:
+IF SWEEP
+    ; The runner patched _bench_seed and _bench_n. n is not derived
+    ; from the seed, so one image can be re-run at several lengths.
+ELSE
     ld hl, (_bench_seed)
     ld a, l
     and 0x1F
@@ -103,9 +107,14 @@ bench_prepare:
     ld c, a
     ld b, 0
     ld (_bench_n), bc
+ENDIF
     ld hl, (_bench_seed)
     ld de, bench_src
+IF SWEEP
+    ld bc, 2048
+ELSE
     ld bc, 256
+ENDIF
 prep_fill:
     push bc
     push de
@@ -178,7 +187,11 @@ IF TASK_RLE
     ; stored xor 1 so the literal path can still carry it.
     ld hl, bench_src
     ld de, bench_dst
+IF SWEEP
+    ld bc, 2048
+ELSE
     ld bc, 256
+ENDIF
 rle_copy:
     ld a, (hl)
     ld (de), a
@@ -193,6 +206,80 @@ rle_copy:
     ld a, 0x5A
     ld (de), a
     inc de
+IF SWEEP
+    ld (rle_scratch), hl
+    ld hl, 0
+    ld (rle_prod), hl
+rle_enc:
+    ; Stop when produced >= n. BC = produced, HL = n.
+    ld bc, (rle_prod)
+    ld hl, (_bench_n)
+    ld a, b
+    cp h
+    jp c, rle_more
+    jp nz, rle_enc_done
+    ld a, c
+    cp l
+    jp c, rle_more
+    jp rle_enc_done
+rle_more:
+    push hl
+    ld hl, (rle_scratch)
+    ld a, (hl)
+    inc hl
+    ld (rle_scratch), hl
+    pop hl
+    cp 0x5A
+    jp nz, rle_vok
+    xor 1
+rle_vok:
+    ld (rle_val), a
+    ld a, c
+    and 15
+    jp nz, rle_lit
+    ; Run only when produced + 4 <= n.
+    ld a, c
+    add a, 4
+    ld c, a
+    ld a, b
+    adc a, 0
+    ld b, a
+    ld a, h
+    cp b
+    jp c, rle_lit
+    jp nz, rle_run
+    ld a, l
+    cp c
+    jp c, rle_lit
+rle_run:
+    ld a, 0x5A
+    ld (de), a
+    inc de
+    ld a, 4
+    ld (de), a
+    inc de
+    ld a, (rle_val)
+    ld (de), a
+    inc de
+    ld hl, (rle_prod)
+    ld a, l
+    add a, 4
+    ld l, a
+    ld a, h
+    adc a, 0
+    ld h, a
+    ld (rle_prod), hl
+    jp rle_enc
+rle_lit:
+    ld a, (rle_val)
+    ld (de), a
+    inc de
+    ld hl, (rle_prod)
+    inc hl
+    ld (rle_prod), hl
+    jp rle_enc
+rle_enc_done:
+ELSE
     ld c, 0
 rle_enc:
     ld a, (_bench_n)
@@ -238,6 +325,7 @@ rle_lit:
     jp rle_enc
 rle_enc_done:
 ENDIF
+ENDIF
 IF TASK_FADD + TASK_FDIV
     ; Force each of the 64 floats positive with exponent 127. Byte 0
     ; and byte 1 stay the LCG mantissa. The compiler still loads the
@@ -259,7 +347,11 @@ f32_enc:
 ENDIF
     ld hl, bench_src
     ld de, bench_dst
+IF SWEEP
+    ld bc, 2048
+ELSE
     ld bc, 256
+ENDIF
 prep_dst:
     ld a, (hl)
     cpl
@@ -274,6 +366,9 @@ IF TASK_STRLEN
     ld hl, bench_src
     ld bc, (_bench_n)
     dec bc
+    ld a, b
+    or c
+    jp z, prep_zplant
 prep_zloop:
     ld a, (hl)
     or a
@@ -285,6 +380,7 @@ prep_zkeep:
     ld a, b
     or c
     jp nz, prep_zloop
+prep_zplant:
     ld (hl), 0
 ENDIF
     ret
@@ -344,10 +440,31 @@ IF TASK_SERIAL
 ENDIF
 
     SECTION bss
-    ; Page-align the buffers so a one-byte pointer walk can use inc l
-    ; / inc e inside 256 bytes without crossing a page. n is at most 256.
+IF SWEEP
+    ; ALIGN has to be the first byte of this section. That sets the
+    ; section alignment, so the linker places bss on a page. The defb
+    ; then puts both buffers at offset 1. Scratch for the 16-bit
+    ; encoder follows the buffers; ahead of ALIGN it would keep the
+    ; section from taking that alignment.
+    ALIGN 256
+    defb 0
+bench_src:
+    defs 2048
+bench_dst:
+    defs 2048
+rle_prod:
+    defw 0
+rle_scratch:
+    defw 0
+rle_val:
+    defb 0
+ELSE
+    ; Page-align the scored buffers. Size references for the short
+    ; loops still use inc l / inc e inside this page. Speed references
+    ; do not. n for the scored seeds is 224..255.
     ALIGN 256
 bench_src:
     defs 256
 bench_dst:
     defs 256
+ENDIF

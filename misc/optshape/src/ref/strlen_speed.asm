@@ -4,21 +4,20 @@
 ;
 ; z80: cpir, 2 bytes. A = 0, BC = 0 (65536 maximum). Each non-matching
 ; byte is 21 T and the matching NUL is 16 T. A compare/branch unroll
-; is 7 + 10 + 4 = 21 T before the branch back, so it does not beat cpir.
+; does not beat that, and cpir has no page-alignment assumption.
 ;
-; 8080 and 8085 have no cpir. One xor a, then cp (hl), which does not
-; modify A. The bench_src page alignment makes inc l safe for a scan
-; that stops by index 255. 256 copies, 5 bytes each (cp, jp z, inc l),
-; no loop-back:
-;   8080: cp (hl) 7 / jp z not taken 10 / inc l 5 = 22 T per byte
-;   8085: cp (hl) 7 / jp z not taken 7 / inc l 4 = 18 T per byte
-;   The matching byte is cp + jp z taken (10 on both) and does not inc.
-; A zero in any slot leaves HL on that zero. The length is one
-; sub/sbb of HL - DE.
+; 8080 and 8085 have no cpir. Eight compares per trip, each
+; cp (hl) / jp z / inc hl, then jp back. The matching compare does
+; not increment. Partial unroll stays inside the speed budget; a
+; 256-long straight chain does not, and inc l would wrap a page.
+;   8080 continuing byte: cp (hl) 7 / jp z 10 / inc hl 5 = 22 T,
+;   plus one jp per eight bytes.
+;   8085: cp (hl) 7 / jp z 7 / inc hl 6 = 20 T, plus that jp.
 
     INCLUDE "prologue.inc"
 
-    ld de, hl
+    ld d, h
+    ld e, l
 IF __CPU_Z80
     ld bc, 0
     xor a
@@ -29,11 +28,13 @@ IF __CPU_Z80
     ex de, hl
 ELSE
     xor a
-    REPT 256
+st_loop:
+    REPT 8
         cp (hl)
         jp z, st_done
-        inc l
+        inc hl
     ENDR
+    jp st_loop
 st_done:
     ld a, l
     sub e
