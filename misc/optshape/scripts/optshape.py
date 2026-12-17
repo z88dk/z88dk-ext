@@ -23,7 +23,9 @@ SRC = ROOT / "src"
 REF = SRC / "ref"
 KERNELS = SRC / "kernels"
 BUILD = ROOT / "build"
-PROOF = Path("/home/phillip/firstmate/data/optshape-build")
+# The example is standalone: it never writes to a hard-coded personal path.
+# Set OPTSHAPE_PROOF to keep a copy of the report and argv log elsewhere.
+PROOF = Path(os.environ.get("OPTSHAPE_PROOF", BUILD / "proof"))
 
 SEEDS = (0x1357, 0xACE1)
 PUBLISHED_SEED = 0x1357
@@ -45,11 +47,14 @@ TASKS = (
     ("lib-strlen", "lib_strlen.c", "TASK_STRLEN", "strlen_speed.asm", "strlen_size.asm"),
 )
 TASK_DEFS = ("TASK_BYTE_SUM", "TASK_SCREEN", "TASK_SERIAL", "TASK_STRLEN")
-# Per-byte loop cost in the ticks model, for the 5 percent note.
+# Effective per-byte cost of the SPEED reference loop, in the ticks model,
+# for the 5 percent entry note. The speed loop handles two bytes per trip:
+# 72 T per pair on z80/8085 and 71 T per pair on 8080, plus a 27/26 T
+# leading byte when n is odd. The size loop is 45 T per byte.
 LOOP_COST = {
-    ("byte-sum", "z80"): 45,
-    ("byte-sum", "8080"): 45,
-    ("byte-sum", "8085"): 45,
+    ("byte-sum", "z80"): 36.0,
+    ("byte-sum", "8080"): 35.5,
+    ("byte-sum", "8085"): 36.0,
 }
 
 COMMANDS: list[str] = []
@@ -109,7 +114,7 @@ def step_lcg(state: int) -> int:
 
 
 def prepare_host(seed: int, task: str) -> tuple[int, list[int]]:
-    n = 64 + (seed & 0x7F)
+    n = 96 + (seed & 0x7F)
     state = seed & 0xFFFF
     buf = [0] * 256
     for i in range(256):
@@ -197,12 +202,14 @@ def flags_for(table: dict, compiler: str, cpu: str, preset: str) -> list[str] | 
     return flags
 
 
-def defines_for(abi: str, task_def: str, cpu: str) -> dict[str, int]:
+def defines_for(abi: str, task_def: str, cpu: str, goal: str = "size") -> dict[str, int]:
     defs = {
         "ABI_SMALLC": 1 if abi == "smallc" else 0,
         "ABI_ZSDCC": 1 if abi == "zsdcc" else 0,
         "ABI_SDCC1": 1 if abi == "sdcc1" else 0,
         "__CPU_Z80": 1 if cpu == "z80" else 0,
+        # Speed and size references may be different sequences in one file.
+        "OPT_SPEED": 1 if goal == "speed" else 0,
     }
     for name in TASK_DEFS:
         defs[name] = 1 if name == task_def else 0
@@ -295,7 +302,7 @@ def convert_sdcc(text: str) -> str:
     return "\n".join(out)
 
 
-def link_image(name: str, cpu: str, abi: str, task_def: str, units: list[Path]) -> tuple[Path, dict[str, int], bytearray]:
+def link_image(name: str, cpu: str, abi: str, task_def: str, units: list[Path], goal: str = "size") -> tuple[Path, dict[str, int], bytearray]:
     work = BUILD / name
     if work.exists():
         shutil.rmtree(work)
@@ -312,7 +319,7 @@ def link_image(name: str, cpu: str, abi: str, task_def: str, units: list[Path]) 
         f"-o{image_bin}",
         f"-I{REF}",
     ]
-    for key, value in defines_for(abi, task_def, cpu).items():
+    for key, value in defines_for(abi, task_def, cpu, goal).items():
         argv.append(f"-D{key}={value}")
     argv.extend(str(unit) for unit in units)
     proc = run(argv, cwd=work)
@@ -489,10 +496,10 @@ def geometric(scores: list[float]) -> float:
     return math.exp(sum(math.log(score) for score in scores) / len(scores))
 
 
-def build_reference(task_name: str, task_def: str, cpu: str, abi: str, asm_name: str) -> dict:
-    slug = f"ref_{task_name}_{cpu}_{abi}_{Path(asm_name).stem}"
+def build_reference(task_name: str, task_def: str, cpu: str, abi: str, asm_name: str, goal: str) -> dict:
+    slug = f"ref_{task_name}_{cpu}_{abi}_{Path(asm_name).stem}_{goal}"
     units = [SRC / "harness.asm", SRC / "runtime.asm", REF / asm_name]
-    work, syms, image = link_image(slug, cpu, abi, task_def, units)
+    work, syms, image = link_image(slug, cpu, abi, task_def, units, goal)
     runs = {}
     for seed in SEEDS:
         runs[seed] = patch_and_run(
@@ -508,7 +515,9 @@ def build_reference(task_name: str, task_def: str, cpu: str, abi: str, asm_name:
 
 
 def build_compiler(compiler: str, sdcc: str | None, cpu: str, flags: list[str], task_name: str, c_name: str, task_def: str, abi: str) -> dict:
-    slug = f"{compiler}_{cpu}_{task_name}_{'-'.join(flags) or 'noflags'}"
+    # c_name is part of the slug: the deliberate broken kernel is scored as
+    # byte-sum but must not overwrite the real byte-sum build directory.
+    slug = f"{compiler}_{cpu}_{task_name}_{Path(c_name).stem}_{'-'.join(flags) or 'noflags'}"
     slug = re.sub(r"[^A-Za-z0-9._-]+", "_", slug)[:120]
     work_src = BUILD / "obj" / slug
     work_src.mkdir(parents=True, exist_ok=True)
@@ -576,11 +585,11 @@ def main() -> int:
             cpus = CPUS if abi == "smallc" else ("z80",)
             for cpu in cpus:
                 for goal, asm_name in (("speed", speed_asm), ("size", size_asm)):
-                    key = (task_name, cpu, abi, asm_name)
+                    key = (task_name, cpu, abi, asm_name, goal)
                     if key not in references:
-                        print(f"reference {task_name} {cpu} {abi} {asm_name}", flush=True)
+                        print(f"reference {task_name} {cpu} {abi} {asm_name} {goal}", flush=True)
                         try:
-                            references[key] = build_reference(task_name, task_def, cpu, abi, asm_name)
+                            references[key] = build_reference(task_name, task_def, cpu, abi, asm_name, goal)
                         except RuntimeError as exc:
                             fail(str(exc))
                             references[key] = {}
@@ -648,7 +657,7 @@ def main() -> int:
                 abi = abi_of(compiler)
                 for task_name, c_name, task_def, speed_asm, size_asm in TASKS:
                     asm_name = speed_asm if goal == "speed" else size_asm
-                    ref = references.get((task_name, cpu, abi, asm_name)) or {}
+                    ref = references.get((task_name, cpu, abi, asm_name, goal)) or {}
                     print(f"{compiler} {cpu} {preset} {task_name}", flush=True)
                     try:
                         built = build_compiler(
@@ -801,7 +810,7 @@ def write_report(versions, git_head, ref_rows, rows, indexes, broken_notes, brok
     a("")
     a("```")
     a("zcc +z80 -clib=classic -compiler=sccz80 -mz80 -O2 --opt-code-speed -c -o kernel.o src/kernels/byte_sum.c")
-    a("z88dk-z80asm -mz80 -b -m -s -Obuild -oimage.bin -I src/ref -DABI_SMALLC=1 -DABI_ZSDCC=0 -DABI_SDCC1=0 -D__CPU_Z80=1 -DTASK_BYTE_SUM=1 -DTASK_SCREEN=0 -DTASK_SERIAL=0 -DTASK_STRLEN=0 src/harness.asm src/runtime.asm kernel.o")
+    a("z88dk-z80asm -mz80 -b -m -s -Obuild -oimage.bin -I src/ref -DABI_SMALLC=1 -DABI_ZSDCC=0 -DABI_SDCC1=0 -D__CPU_Z80=1 -DOPT_SPEED=1 -DTASK_BYTE_SUM=1 -DTASK_SCREEN=0 -DTASK_SERIAL=0 -DTASK_STRLEN=0 src/harness.asm src/runtime.asm kernel.o")
     a("z88dk-ticks -mz80 -x image.map -pc 0 -start bench_begin -end bench_end -counter 999999999 image.1357.bin")
     a("z88dk-ticks -mz80 -x image.map -pc 0 -end bench_done -counter 999999999 -output seed.ram image.1357.bin")
     a("```")
@@ -887,6 +896,30 @@ def write_report(versions, git_head, ref_rows, rows, indexes, broken_notes, brok
         a(f"Score: {fmt_num(broken_score)}")
         for note in broken_notes:
             a(f"- {note}")
+    a("")
+    a("## Reference candidates reviewed")
+    a("")
+    a("The speed references were re-examined by hand. Every accepted change below passes both seeds against the host checksum and produces no oracle fault. The size references are unchanged: single-byte loops and the library call are the shortest correct sequences found.")
+    a("")
+    a("Accepted:")
+    a("")
+    a("- byte-sum: two bytes per trip. 72 T per pair on z80 and 8085, 71 T on 8080, plus a 27/26 T leading byte for odd n. The 45 T single-byte loop stays as the size reference because it is shorter.")
+    a("- screen-copy: z80 keeps `ldir` (21 T/byte, 2 bytes of opcode). 8080 and 8085 unroll to two bytes per trip; the short byte loop stays as the size reference.")
+    a("- serial-out: two OUTs per trip with one leading byte for odd n. The short loop stays as the size reference.")
+    a("- lib-strlen: two scanned bytes per trip with one shared zero exit. `call _strlen` stays as the size reference.")
+    a("")
+    a("Rejected:")
+    a("")
+    a("- A `djnz` byte-sum loop: smaller and 13 T taken, but it counts only B, so n would be capped at 255. The proposal allows n up to 256, so the reference must read the full 16-bit length.")
+    a("- Accumulating byte-sum in A with `add a,(hl)`: it frees E but destroys A, which the 16-bit trip test needs (`ld a,b; or c`). A per-trip stack save costs more than it saves.")
+    a("- `ldi` or `ld (hl+),a` copy loops on z80: 16 T plus loop overhead loses to `ldir` at 21 T/byte. 8080 and 8085 have no `ldir`.")
+    a("- `out (c),a` on z80: 12 T against 11 T for `out (n),a` on this ticks model.")
+    a("- Popping the argument block in the prologue: it leaves SP wrong for the caller-cleanup ABIs, and restoring it costs more than the current entry.")
+    a("- Computing strlen from n instead of scanning: n is not an argument of a library call, and skipping the scan would fail the deletion check.")
+    a("")
+    a("## Review delta")
+    a("")
+    a("Before this review the proof used n = 151 / 161 and the speed references were the size loops. Raising the seeded length to n = 183 / 193 keeps the 5 percent byte-sum entry rule after the speed loops got faster. At the new n, the like-for-like old-to-new speed ticks are byte-sum z80 8540 -> 6905, screen-copy 8080 9069 -> 7343, serial-out z80 9013 -> 7388 and lib-strlen z80 8255 -> 7258. Size references and all size scores are unchanged; speed slice indexes fall, for example 80cc z80 58.1 -> 50.9 and zsdcc z80 34.6 -> 30.2.")
     a("")
     a("## What this run does not claim")
     a("")

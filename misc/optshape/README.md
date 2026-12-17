@@ -18,8 +18,14 @@ make -C misc/optshape prove
 
 That runs `python3 scripts/optshape.py prove`. The runner rebuilds
 `build/`, writes `REPORT.md` here, and copies the report and the exact
-argv log to the proof directory named in the script. `build/` is
+argv log to the proof directory. That directory is `build/proof` by
+default; set `OPTSHAPE_PROOF` to an absolute path to keep a copy outside
+the tree. No personal path is baked into the example. `build/` is
 generated and is not part of the example sources.
+
+Speed and size references can differ. The runner defines `OPT_SPEED=1`
+when it assembles a speed reference and `OPT_SPEED=0` for a size
+reference, so one file can hold both accepted sequences.
 
 A cell is one compiler, one CPU, one preset and one task. The runner
 compiles the kernel with `zcc -c` (or upstream `sdcc -S`), links it
@@ -31,12 +37,14 @@ patches a seed into the image, and times the marker window with
 
 `bench_seed` is a 16-bit word whose linked value is 0. The runner
 patches it little-endian after the link and does not recompile.
-`bench_prepare` (assembly) sets `n = 64 + (seed & 0x7F)` and fills 256
+`bench_prepare` (assembly) sets `n = 96 + (seed & 0x7F)` and fills 256
 bytes with `s = (s * 33 + 1) & 0xFFFF`, storing the low byte. The host
 Python uses the same recurrence.
 
-The two seeds are `0x1357` (n = 151, the published ticks) and `0xACE1`
-(n = 161, the deletion check). Both must match. A checksum miss or a
+The two seeds are `0x1357` (n = 183, the published ticks) and `0xACE1`
+(n = 193, the deletion check). Both must match. The base was raised from
+64 to 96 when the byte-sum speed loop got faster, because the proposal
+says to raise `n` until the 5 percent entry rule holds. A checksum miss or a
 counter hit scores 0. `src/kernels/byte_sum_broken.c` is that miss: it
 stores one byte and the prove run requires both seeds to fail.
 
@@ -59,10 +67,10 @@ names the lowest task.
 
 | Task | Kernel | Reference |
 | --- | --- | --- |
-| byte-sum | wrapping sum of `n` bytes into `dst[0]` | the same 45 T loop for speed and size |
-| screen-copy | stores through a `volatile` pointer | `ldir` on z80, a byte loop on 8080 and 8085 |
-| serial-out | `__sfr __at 0xD0` | immediate `out (n), a` |
-| lib-strlen | calls `strlen` and stores the length | inline scan for speed, `call _strlen` for size |
+| byte-sum | wrapping sum of `n` bytes into `dst[0]` | 2 bytes/trip for speed (72 T/pair on z80 and 8085, 71 on 8080); the 45 T byte loop for size |
+| screen-copy | stores through a `volatile` pointer | `ldir` on z80; 2 bytes/trip on 8080 and 8085 for speed, byte loop for size |
+| serial-out | `__sfr __at 0xD0` | immediate `out (n), a`; 2 OUTs/trip for speed, byte loop for size |
+| lib-strlen | calls `strlen` and stores the length | 2 bytes/trip inline scan for speed, `call _strlen` for size |
 
 `strlen` is the copy in `src/runtime.asm`, not the z88dk library. The
 size reference's call stays in the kernel section. The body stays in
@@ -82,10 +90,13 @@ that instruction is 12 T and `__sfr __at` lowers to `out (n), a` at
 11 T, so the z80 reference uses the immediate form as well. 8080 and
 8085 have only the immediate form.
 
-Byte-sum is the compute task. Its reference remainder (measured ticks
-minus 45 times `n`) is under 5 percent at seed `0x1357`. Library tasks
-are exempt. The inner-loop comments in `src/ref/` record the measured
-ticks, the loop cost and the remainder.
+Byte-sum is the compute task. Its speed-loop payload is 36 times `n` on
+z80 and 8085 (35.5 times `n` on 8080), with a leading byte when `n` is
+odd. The remainder (measured ticks minus that payload) is under 5 percent
+at seed `0x1357`; the runner checks it. Library and I/O tasks are exempt.
+The inner-loop comments in `src/ref/` and the "Reference candidates
+reviewed" section of `REPORT.md` record the costs, the remainders, and
+the sequences that were tried and rejected.
 
 ## CPUs
 

@@ -83,7 +83,9 @@ bench_done:
     ld (_bench_phase), a
     ret
 
-; n = 64 + (seed & 0x7F), so both scored seeds land in 64..191.
+; n = 96 + (seed & 0x7F), so both scored seeds land in 96..223.
+; The base was raised from 64 when the byte-sum speed loop got faster:
+; the proposal says to raise n until the 5 percent entry rule holds.
 ; Then 256 bytes of s = s * 33 + 1, low byte stored. For lib-strlen,
 ; every byte before the last is forced non-zero and that last byte is 0.
 ; Destination bytes start at 0xFF so a dropped store cannot look like a
@@ -92,7 +94,7 @@ bench_prepare:
     ld hl, (_bench_seed)
     ld a, l
     and 0x7F
-    add a, 64
+    add a, 96
     ld c, a
     ld b, 0
     ld (_bench_n), bc
