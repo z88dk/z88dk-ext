@@ -37,14 +37,15 @@ patches a seed into the image, and times the marker window with
 
 `bench_seed` is a 16-bit word whose linked value is 0. The runner
 patches it little-endian after the link and does not recompile.
-`bench_prepare` (assembly) sets `n = 96 + (seed & 0x7F)` and fills 256
+`bench_prepare` (assembly) sets `n = 224 + (seed & 0x1F)` and fills 256
 bytes with `s = (s * 33 + 1) & 0xFFFF`, storing the low byte. The host
 Python uses the same recurrence.
 
-The two seeds are `0x1357` (n = 183, the published ticks) and `0xACE1`
-(n = 193, the deletion check). Both must match. The base was raised from
-64 to 96 when the byte-sum speed loop got faster, because the proposal
-says to raise `n` until the 5 percent entry rule holds. A checksum miss or a
+The two seeds are `0x1357` (n = 247, the published ticks) and `0xACE1`
+(n = 225, the deletion check). Both must match. The base was raised
+from 64 to 96 in the first review and from 96 to 224 in the second, as
+the byte-sum loop got faster, because the proposal says to
+raise `n` until the 5 percent entry rule holds. A checksum miss or a
 counter hit scores 0. `src/kernels/byte_sum_broken.c` is that miss: it
 stores one byte and the prove run requires both seeds to fail.
 
@@ -67,10 +68,10 @@ names the lowest task.
 
 | Task | Kernel | Reference |
 | --- | --- | --- |
-| byte-sum | wrapping sum of `n` bytes into `dst[0]` | 2 bytes/trip for speed (72 T/pair on z80 and 8085, 71 on 8080); the 45 T byte loop for size |
-| screen-copy | stores through a `volatile` pointer | `ldir` on z80; 2 bytes/trip on 8080 and 8085 for speed, byte loop for size |
-| serial-out | `__sfr __at 0xD0` | immediate `out (n), a`; 2 OUTs/trip for speed, byte loop for size |
-| lib-strlen | calls `strlen` and stores the length | 2 bytes/trip inline scan for speed, `call _strlen` for size |
+| byte-sum | wrapping sum of `n` bytes into `dst[0]` | one B-counter loop for both goals (26 T/byte on z80, 27 T on 8080 and 8085) |
+| screen-copy | stores through a `volatile` pointer | `ldir` on z80 (both goals); 4 bytes/trip on 8080 and 8085 for speed, one-byte B-counter loop for size |
+| serial-out | `__sfr __at 0xD0` | `otir` on z80 for speed; 4 immediate OUTs/trip on 8080 and 8085 for speed; one-byte B-counter loop for size |
+| lib-strlen | calls `strlen` and stores the length | `cpir` scan on z80, pointer-difference scan (4 bytes/trip) on 8080 and 8085 for speed; `call _strlen` for size |
 
 `strlen` is the copy in `src/runtime.asm`, not the z88dk library. The
 size reference's call stays in the kernel section. The body stays in
@@ -86,14 +87,21 @@ byte. The checker compares the low 8 bits with `0xD0` and the value
 byte, in order.
 
 The proposal's z80 serial row names `out (c), a`. On this ticks model
-that instruction is 12 T and `__sfr __at` lowers to `out (n), a` at
-11 T, so the z80 reference uses the immediate form as well. 8080 and
-8085 have only the immediate form.
+a single `out (c), a` is 12 T and `__sfr __at` lowers to `out (n), a`
+at 11 T, so the non-block forms use the immediate port; the z80 speed
+reference uses `otir` (21 T/byte), the block form of the register
+port. 8080 and 8085 have only the immediate form.
 
-Byte-sum is the compute task. Its speed-loop payload is 36 times `n` on
-z80 and 8085 (35.5 times `n` on 8080), with a leading byte when `n` is
-odd. The remainder (measured ticks minus that payload) is under 5 percent
-at seed `0x1357`; the runner checks it. Library and I/O tasks are exempt.
+The B-counter loops load the counter from the low byte of `n`, so
+they run 1..256 trips (256 loads 0 and wraps to 256 trips). They rely
+on the scored length domain (the proposal range 64..256; this harness
+produces 224..255), which the reference comments state per task.
+Byte-sum is the compute task. Its loop payload is 26 times `n` on z80
+and 27 times `n` on 8080 and 8085. The remainder (measured ticks
+minus that payload) is under 5 percent at seed `0x1357`; the runner
+checks it. Pair and quad byte-sum loops were measured in the second
+review and rejected because their entry remainder cannot reach 5
+percent inside the 256 length cap. Library and I/O tasks are exempt.
 The inner-loop comments in `src/ref/` and the "Reference candidates
 reviewed" section of `REPORT.md` record the costs, the remainders, and
 the sequences that were tried and rejected.

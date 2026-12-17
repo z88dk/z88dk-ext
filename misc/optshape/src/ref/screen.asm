@@ -1,23 +1,33 @@
 ; Screen-copy reference. The z80 row uses ldir for both goals: 21 T per
-; byte including the last byte, and 2 bytes of opcode. That is already the
-; shortest and fastest documented z80 copy, so OPT_SPEED does not change it.
+; byte including the last byte, and 2 bytes of opcode. That is already
+; the shortest and fastest documented z80 copy, so OPT_SPEED does not
+; change it.
 ;
-; 8080 and 8085 have no ldir. The size loop is the 10-byte byte copy:
-;   ld a,(hl) 7 / ld (de),a 7 / inc hl 6 / inc de 6
-;   dec bc    6 / ld a,b 4 / or c 4 / jp nz 10 = 45 T (8080: 48 T).
-; The speed loop handles two bytes per trip:
-;   (ld a,(hl) / ld (de),a / inc hl / inc de) x2 = 52 T
-;   dec bc / dec bc / ld a,b / or c / jp nz = 30 T (8080: 29 T)
-;   82 T per pair on z80/8085, 81 T on 8080, 25 bytes per pair.
-;   An odd n first copies one byte (30 T, 6 bytes) and tests c&1 once.
+; 8080 and 8085 have no ldir and no djnz.
 ;
-; Screen-copy is an I/O task, so the 5 percent entry rule does not apply.
-; Seed 0x1357, n = 183. Measured ticks and kernel bytes, both seeds pass:
-;   z80 smallc/zsdcc: ldir 21*183 = 3843, measured 4129 (remainder 286),
-;     27 bytes for both goals.
-;   z80 sdcc1: 4056 ticks, 16 bytes for both goals.
-;   8080 smallc: speed 7343 ticks, 51 bytes; size 9069 ticks, 35 bytes.
-;   8085 smallc: speed 7803 ticks, 51 bytes; size 9441 ticks, 35 bytes.
+; Size loop (OPT_SPEED=0), one byte per trip with B as the counter:
+;   ld a,(hl) 7 / ld (de),a 7 / inc hl / inc de / dec b / jp nz
+;   measured slope 39 T per byte on 8080, 40 T on 8085.
+; Speed loop (OPT_SPEED=1), four bytes per trip with B as the trip
+; counter (dec b / jp nz close):
+;   measured slope 111 T per quad on 8080, 118 T per quad on 8085.
+;   A leading remainder of n mod 4 bytes is copied first by a short
+;   test loop, then BC is shifted right by two with rar chains and
+;   the low byte becomes the quad counter. A zero quad count (n < 4
+;   after the remainder) exits through the guard.
+;
+; Length domain: the counters are the low byte of n (256 loads 0 and
+; runs 256 trips). n = 0 is outside the scored domain (proposal
+; 64..256, this harness 224..255) for the size loop; the speed loop
+; guard handles n < 4 and n = 0 after the remainder test.
+;
+; Screen-copy is an I/O task, so the 5 percent entry rule does not
+; apply. Seed 0x1357 gives n = 247, both seeds pass. Measured ticks
+; and kernel bytes, speed then size:
+;   z80 smallc and zsdcc: ldir 5473 (21 * 247 = 5187, remainder 286),
+;     27 bytes for both goals; z80 sdcc1: 5400, 16 bytes, both goals
+;   8080 smallc: speed 7355 / 78 bytes, size 9923 / 34 bytes
+;   8085 smallc: speed 7773 / 78 bytes, size 10175 / 34 bytes
 
     INCLUDE "prologue.inc"
 
@@ -27,15 +37,34 @@ IF __CPU_Z80
     ldir
 ELSE
 IF OPT_SPEED
+sc_remtest:
     ld a, c
-    and 1
-    jp z, sc_pair
+    and 3
+    or a
+    jp z, sc_qsetup
     ld a, (hl)
     ld (de), a
     inc hl
     inc de
     dec bc
-sc_pair:
+    jp sc_remtest
+sc_qsetup:
+    or a
+    ld a, b
+    rar
+    ld a, c
+    rar
+    ld c, a
+    or a
+    ld a, b
+    rar
+    ld a, c
+    rar
+    ld c, a
+    ld b, c
+    ld a, b
+    or a
+    jp z, sc_done
 sc_loop:
     ld a, (hl)
     ld (de), a
@@ -45,20 +74,25 @@ sc_loop:
     ld (de), a
     inc hl
     inc de
-    dec bc
-    dec bc
-    ld a, b
-    or c
+    ld a, (hl)
+    ld (de), a
+    inc hl
+    inc de
+    ld a, (hl)
+    ld (de), a
+    inc hl
+    inc de
+    dec b
     jp nz, sc_loop
+sc_done:
 ELSE
+    ld b, c
 sc_size_loop:
     ld a, (hl)
     ld (de), a
     inc hl
     inc de
-    dec bc
-    ld a, b
-    or c
+    dec b
     jp nz, sc_size_loop
 ENDIF
 ENDIF

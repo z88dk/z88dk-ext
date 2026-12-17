@@ -1,68 +1,47 @@
-; Byte-sum reference. OPT_SPEED selects the sequence; both pass the same
-; checksum and both read the full 16-bit length.
+; Byte-sum reference. One B-counter loop serves both goals: it is the
+; shortest correct loop found and, inside the scored length domain,
+; also the fastest loop that keeps the 5 percent entry rule (see the
+; rejected pair and quad B-counter loops in REPORT.md).
 ;
-; Size loop (OPT_SPEED=0), inner loop, ticks model:
-;   ld a,(hl)  7 / add a,e 4 / ld e,a 4 / inc hl 6
-;   dec bc     6 / ld a,b  4 / or c    4 / jp nz  10
-;   per byte 45 T, 10 bytes.  n = 183 -> 8235 T of payload.
+; Loop, ticks model (measured slopes at seed 0x1357):
+;   add a,(hl) 7 / inc hl 6 / djnz 13 taken = 26 T per byte on z80
+;   8080: 27 T per byte, 8085: 27 T per byte (dec b / jp nz close)
+; The last trip is cheaper (djnz not taken). A holds the wrapping sum
+; for the whole loop; no per-trip save is needed because the B counter
+; test (djnz, or dec b / jp nz) does not touch A.
 ;
-; Speed loop (OPT_SPEED=1), two bytes per trip:
-;   ld a,(hl) 7 / add a,e 4 / ld e,a 4 / inc hl 6   (x2) = 42 T
-;   dec bc    6 / dec bc   6 / ld a,b 4 / or c 4 / jp nz 10 = 30 T
-;   72 T per pair on z80 and 8085, 71 T on 8080, 15 bytes per pair.
-;   Odd n: ld a,(hl) / add a,e / ld e,a / inc hl / dec bc =
-;   27 T on z80 and 8085, 26 T on 8080, 5 bytes.
-;   The entry tests c&1 once (20 T, 6 bytes). Both scored seeds are odd
-;   (n = 183 and 193); an even n enters the pair loop directly.
+; Length domain: B is loaded from the low byte of n, so the loop runs
+; 1..256 trips (n = 256 loads B = 0 and djnz / dec b wrap to 256
+; trips). n = 0 is outside the scored domain (the proposal range is
+; 64..256 and this harness produces 224..255) and is not handled.
+; A guarded variant was measured at the same kernel bytes on z80 and
+; larger on 8080/8085, so neither goal pays for the guard.
 ;
-; Seed 0x1357, n = 183. The payload is 36*n = 6588 T on z80 and 8085,
-; 35.5*n = 6496.5 T on 8080. Measured ticks, remainder, kernel bytes:
-;   z80 smallc and zsdcc speed: 6905, 317, 54 bytes
-;   8080 smallc speed:          6808, 311.5, 54 bytes
-;   8085 smallc speed:          6902, 314, 54 bytes
-;   z80 sdcc1 speed:            6832, 244, 43 bytes
-; The size loop is 45*183 = 8235 T of payload at n = 183; its measured
-; totals are 8540 (z80, 8085), 8534 (8080) and 8467 (z80 sdcc1).
-; Every speed remainder is under 5 percent of the measured ticks.
+; Seed 0x1357 gives n = 247. Effective payload is 26 * 247 = 6422 T
+; on z80 and 27 * 247 = 6669 T on 8080 and 8085 (the script
+; LOOP_COST, absorbing the cheaper last trip). Measured ticks,
+; remainder (measured minus effective payload), kernel bytes, both
+; seeds pass:
+;   z80 smallc and zsdcc: 6727, remainder 305 (4.5%), 33 bytes
+;   8080 smallc:          6975, remainder 306 (4.4%), 35 bytes
+;   8085 smallc:          6979, remainder 310 (4.4%), 35 bytes
+;   z80 sdcc1:            6654, remainder 232 (3.5%), 22 bytes
+; Speed and size use this same sequence, so both rows read the same.
 
     INCLUDE "prologue.inc"
 
-    ld e, 0
-IF OPT_SPEED
-    ld a, c
-    and 1
-    jp z, bs_pair
-    ld a, (hl)
-    add a, e
-    ld e, a
-    inc hl
-    dec bc
-bs_pair:
+    ld b, c
+    xor a
 bs_loop:
-    ld a, (hl)
-    add a, e
-    ld e, a
+    add a, (hl)
     inc hl
-    ld a, (hl)
-    add a, e
-    ld e, a
-    inc hl
-    dec bc
-    dec bc
-    ld a, b
-    or c
-    jp nz, bs_loop
+IF __CPU_Z80
+    djnz bs_loop
 ELSE
-bs_size_loop:
-    ld a, (hl)
-    add a, e
-    ld e, a
-    inc hl
-    dec bc
-    ld a, b
-    or c
-    jp nz, bs_size_loop
+    dec b
+    jp nz, bs_loop
 ENDIF
+    ld e, a
     pop hl
     ld (hl), e
 

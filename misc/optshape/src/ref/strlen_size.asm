@@ -14,6 +14,11 @@
 ;
 ; sdcccall(1): strlen's pointer arrives in HL and the length comes
 ; back in DE. The compiler's size preset is larger than this call.
+;
+; Seed 0x1357, n = 247 (scan length 246). Measured ticks / kernel
+; bytes for this call reference: 11007 / 22 on z80 smallc,
+; 10510 / 22 on 8080, 10275 / 22 on 8085, 11061 / 28 on z80 zsdcc,
+; 10874 / 20 on z80 sdcc1.
 
     EXTERN _strlen
 
