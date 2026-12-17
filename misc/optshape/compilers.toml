@@ -1,0 +1,167 @@
+# Preset table copied from zlfn/z80-bench compilers.toml
+# at 3307ac3f684cab16cdff97120696186a9b5926d9 (17 December 2026).
+# https://github.com/zlfn/z80-bench/blob/3307ac3f684cab16cdff97120696186a9b5926d9/compilers.toml
+#
+# optshape reads each compiler's z80.<preset> array. sm83 rows, std,
+# nightly, latest and baseline stay so this file still matches the suite.
+# The runner drops -fframe-pointer on 8080 and 8085 (no IX). zsdcc and
+# upstream sdcc are built on z80 only; other CPUs are reported absent.
+
+# Flags for each compiler, per target and preset. The presets go from the
+# smallest code to the fastest: "minsize", "size", "speed" and "aggressive",
+# -Oz, -Os, -O2 and -O3 where a compiler has them. Where it has fewer levels,
+# a preset repeats the one beside it, and bench.py runs the flags once.
+# "nightly" marks a compiler the daily workflow builds from its development
+# branch, so its numbers can change from one day to the next. "latest" marks
+# one it fetches the newest release of every day.
+# "std" selects the newest C standard a compiler has, for the C feature
+# probes only.
+
+# SDCC's trunk, built every day by the daily workflow. It has a size and a
+# speed switch and no more: leaving out the frame pointer made code both
+# slower and bigger, and broke coremark and puff.
+[sdcc]
+nightly = true
+toolchain = "sdcc"
+std = ["--std=c2y"]
+z80.minsize = ["--opt-code-size", "--max-allocs-per-node", "200000"]
+z80.size = ["--opt-code-size", "--max-allocs-per-node", "200000"]
+z80.speed = ["--opt-code-speed", "--max-allocs-per-node", "200000"]
+z80.aggressive = ["--opt-code-speed", "--max-allocs-per-node", "200000"]
+sm83.minsize = ["--opt-code-size", "--max-allocs-per-node", "200000"]
+sm83.size = ["--opt-code-size", "--max-allocs-per-node", "200000"]
+sm83.speed = ["--opt-code-speed", "--max-allocs-per-node", "200000"]
+sm83.aggressive = ["--opt-code-speed", "--max-allocs-per-node", "200000"]
+
+# Every ratio on the site is against this release of SDCC. It runs with the
+# others so it always sees the same sources and emulator, but the site does
+# not show it as a compiler of its own.
+["sdcc-4.6.0"]
+baseline = true
+release = "4.6.0"
+toolchain = "sdcc"
+z80.minsize = ["--opt-code-size", "--max-allocs-per-node", "200000"]
+z80.size = ["--opt-code-size", "--max-allocs-per-node", "200000"]
+z80.speed = ["--opt-code-speed", "--max-allocs-per-node", "200000"]
+z80.aggressive = ["--opt-code-speed", "--max-allocs-per-node", "200000"]
+sm83.minsize = ["--opt-code-size", "--max-allocs-per-node", "200000"]
+sm83.size = ["--opt-code-size", "--max-allocs-per-node", "200000"]
+sm83.speed = ["--opt-code-speed", "--max-allocs-per-node", "200000"]
+sm83.aggressive = ["--opt-code-speed", "--max-allocs-per-node", "200000"]
+
+[llvm-z80]
+nightly = true
+toolchain = "llvm"
+std = ["-std=c2y"]
+z80.minsize = ["-Oz"]
+z80.size = ["-Os"]
+z80.speed = ["-O2"]
+z80.aggressive = ["-O3"]
+sm83.minsize = ["-Oz"]
+sm83.size = ["-Os"]
+sm83.speed = ["-O2"]
+sm83.aggressive = ["-O3"]
+
+# 80cc's --opt-code-speed is inert; --opt-code-size calls library helpers
+# instead of inlining, smaller and slower. Its peephole rules have one level,
+# so -O3 is there for the level's sake. z88dk's recipes use IX as the frame
+# pointer on the Z80, which is faster; the SM83 has no IX.
+[80cc]
+nightly = true
+toolchain = "z88dk"
+zcc-compiler = "80cc"
+z80.minsize = ["-O2", "--opt-code-size"]
+z80.size = ["-O2"]
+z80.speed = ["-O2", "-fframe-pointer"]
+z80.aggressive = ["-O3", "-fframe-pointer"]
+sm83.minsize = ["-O2", "--opt-code-size"]
+sm83.size = ["-O2"]
+sm83.speed = ["-O2"]
+sm83.aggressive = ["-O3"]
+
+# z88dk's own benchmark recipes use -SO3 --max-allocs-per-node200000. -SO3 is
+# the most its peephole optimizer does, for the smallest and the fastest code;
+# the levels between take -SO2.
+[zsdcc]
+nightly = true
+toolchain = "z88dk"
+std = ["-Cs--std=c2y"]
+zcc-compiler = "sdcc"
+z80.minsize = ["-SO3", "--max-allocs-per-node200000", "--opt-code-size"]
+z80.size = ["-SO2", "--max-allocs-per-node200000", "--opt-code-size"]
+z80.speed = ["-SO2", "--max-allocs-per-node200000", "--opt-code-speed"]
+z80.aggressive = ["-SO3", "--max-allocs-per-node200000", "--opt-code-speed"]
+sm83.minsize = ["-SO3", "--max-allocs-per-node200000", "--opt-code-size"]
+sm83.size = ["-SO2", "--max-allocs-per-node200000", "--opt-code-size"]
+sm83.speed = ["-SO2", "--max-allocs-per-node200000", "--opt-code-speed"]
+sm83.aggressive = ["-SO3", "--max-allocs-per-node200000", "--opt-code-speed"]
+
+# sccz80's -O3 peephole rules call helpers, a little smaller and slower than
+# -O2 (0.4% and 1.5% on the Z80), so -O3 is the smallest; with
+# --opt-code-speed the two came out the same.
+[sccz80]
+nightly = true
+toolchain = "z88dk"
+zcc-compiler = "sccz80"
+z80.minsize = ["-O3"]
+z80.size = ["-O2"]
+z80.speed = ["-O2", "--opt-code-speed"]
+z80.aggressive = ["-O3", "--opt-code-speed"]
+sm83.minsize = ["-O3"]
+sm83.size = ["-O2"]
+sm83.speed = ["-O2", "--opt-code-speed"]
+sm83.aggressive = ["-O3", "--opt-code-speed"]
+
+# CE-Programming's ez80-clang in Z80 mode. -Oz is CEdev's default.
+[ez80-clang]
+nightly = true
+toolchain = "ez80-clang"
+std = ["-std=c2y"]
+z80.minsize = ["-Oz"]
+z80.size = ["-Os"]
+z80.speed = ["-O2"]
+z80.aggressive = ["-O3"]
+
+# The Fuzix Compiler Kit: -O0 to -O3 and -Os. -O3 adds code the other levels
+# leave out.
+[fcc]
+toolchain = "fcc"
+z80.minsize = ["-Os"]
+z80.size = ["-Os"]
+z80.speed = ["-O2"]
+z80.aggressive = ["-O3"]
+
+# HI-TECH C 3.09 for CP/M has a single optimization switch.
+[hitech]
+toolchain = "hitech"
+z80.minsize = ["-O"]
+z80.size = ["-O"]
+z80.speed = ["-O"]
+z80.aggressive = ["-O"]
+
+# uc80 0.9.0 and later has separate presets for size and speed.
+[uc80]
+latest = true
+toolchain = "uc80"
+z80.minsize = ["--opt-code-size"]
+z80.size = ["--opt-code-size"]
+z80.speed = ["--opt-code-speed"]
+z80.aggressive = ["--opt-code-speed"]
+
+# dcc has no optimization levels of its own; its peephole optimizer, dccpeep,
+# rewrites the code for time or for size, and these flags go to it.
+[dcc]
+latest = true
+toolchain = "dcc"
+z80.minsize = ["-Os"]
+z80.size = ["-Os"]
+z80.speed = ["-Ot"]
+z80.aggressive = ["-Ot"]
+
+[gb-llvm]
+toolchain = "gb-llvm"
+std = ["-std=c2y"]
+sm83.minsize = ["-Oz"]
+sm83.size = ["-Os"]
+sm83.speed = ["-O2"]
+sm83.aggressive = ["-O3"]

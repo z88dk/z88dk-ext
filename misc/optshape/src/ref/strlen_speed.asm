@@ -1,0 +1,54 @@
+; Speed reference for lib-strlen. The scan is inline. Library tasks
+; are exempt from the 5 percent entry rule. The length is the number
+; of bytes before the planted NUL, not n - 1 computed from the counter.
+;
+; z80: cpir, 2 bytes. A = 0, BC = 0 (65536 maximum). Each non-matching
+; byte is 21 T and the matching NUL is 16 T. A compare/branch unroll
+; does not beat that, and cpir has no page-alignment assumption.
+;
+; 8080 and 8085 have no cpir. Ten compares per trip, each
+; cp (hl) / jp z / inc hl, then jp back. The matching compare does
+; not increment. Ten is the widest unroll inside the budget on
+; both CPUs (8080: 85 of 88 bytes from its 22-byte size reference;
+; 8085: 80 of 80 from its 16-byte reference; twelve compares are
+; 95 and 90 bytes). A 256-long straight chain does not fit either,
+; and inc l would wrap a page.
+;   8080 continuing byte: cp (hl) 7 / jp z 10 / inc hl 5 = 22 T,
+;   plus one jp per ten bytes.
+;   8085: cp (hl) 7 / jp z 7 / inc hl 6 = 20 T, plus that jp.
+
+    INCLUDE "prologue.inc"
+
+    ld d, h
+    ld e, l
+IF __CPU_Z80
+    ld bc, 0
+    xor a
+    cpir
+    or a
+    sbc hl, de
+    dec hl
+    ex de, hl
+ELSE
+    xor a
+st_loop:
+    REPT 10
+        cp (hl)
+        jp z, st_done
+        inc hl
+    ENDR
+    jp st_loop
+st_done:
+    ld a, l
+    sub e
+    ld e, a
+    ld a, h
+    sbb d
+    ld d, a
+ENDIF
+    pop hl
+    ld (hl), e
+    inc hl
+    ld (hl), d
+
+    INCLUDE "epilogue.inc"
