@@ -12,6 +12,14 @@
 ; is i % 8 for every uint16 i. i and n are full 16-bit counts. jp is
 ; used on every CPU (jr and djnz are not 8080 or 8085 instructions; a
 ; taken jp is also cheaper than a taken jr on z80).
+;
+; The Coleco Y key (stored byte + 32) is inlined at both sort sites;
+; BC is free inside is_sort, so the key lives in C and the shift
+; index j in B for the whole inner loop. so_i and so_temp stay in
+; memory, touched once per insertion. A subroutine for the key cost
+; a call and a return at every compare: inlining it and keeping
+; key/j in BC measured 1845717 T on z80 smallc against 2278026 T
+; for the memory-variable subroutine form, at 305 kernel bytes.
 
     INCLUDE "prologue.inc"
 
@@ -151,21 +159,35 @@ is_sfor:
     ld a, (hl)
     ld (so_temp), a
     push hl
-    call is_y32
-    ld (so_key), a
+    add a, a
+    add a, a
+    ld e, a
+    ld d, 0
+    ld hl, is_sprites
+    add hl, de
+    ld a, (hl)
+    add a, 32
+    ld c, a
     pop hl
     ld a, (so_i)
-    ld (so_j), a
+    ld b, a
 is_while:
-    ld a, (so_j)
+    ld a, b
     or a
     jp z, is_place
     dec hl
     ld a, (hl)
     push hl
-    call is_y32
+    add a, a
+    add a, a
     ld e, a
-    ld a, (so_key)
+    ld d, 0
+    ld hl, is_sprites
+    add hl, de
+    ld a, (hl)
+    add a, 32
+    ld e, a
+    ld a, c
     cp e
     pop hl
     jp nc, is_back
@@ -173,9 +195,7 @@ is_while:
     inc hl
     ld (hl), a
     dec hl
-    ld a, (so_j)
-    dec a
-    ld (so_j), a
+    dec b
     jp is_while
 is_back:
     inc hl
@@ -186,17 +206,6 @@ is_place:
     inc a
     ld (so_i), a
     jp is_sfor
-
-is_y32:
-    add a, a
-    add a, a
-    ld e, a
-    ld d, 0
-    ld hl, is_sprites
-    add hl, de
-    ld a, (hl)
-    add a, 32
-    ret
 
     SECTION bss
 is_sprites:
@@ -211,9 +220,5 @@ is_m:
     defb 0
 so_i:
     defb 0
-so_j:
-    defb 0
 so_temp:
-    defb 0
-so_key:
     defb 0

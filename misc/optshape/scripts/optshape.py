@@ -81,26 +81,25 @@ LOOP_COST = {
     ("byte-sum", "z80"): 26.0,
     ("byte-sum", "8080"): 27.0,
     ("byte-sum", "8085"): 27.0,
-    # isort marginal cost between n=225 and n=247 after the 16-bit
-    # counters. z80 8866.36, 8080 8871.59, 8085 8846.23.
-    ("isort", "z80"): 8866.0,
-    ("isort", "8080"): 8871.0,
-    ("isort", "8085"): 8846.0,
-    # huffman average at n=247 (marginal bits in the 225..247 window cost
-    # more than the mean, so the mean is what keeps the remainder positive):
-    # z80 241534/247, 8080 255717/247, 8085 243214/247.
-    ("huffman", "z80"): 977.0,
-    ("huffman", "8080"): 1035.0,
-    ("huffman", "8085"): 984.0,
+    # isort marginal cost between n=225 and n=247. z80 7217.68,
+    # 8080 7297.18, 8085 7160.41 (inlined key, key/j in BC).
+    ("isort", "z80"): 7217.0,
+    ("isort", "8080"): 7297.0,
+    ("isort", "8085"): 7160.0,
     # rle inc hl / inc de, 16-bit count. Slope 123.27 / 126.27 / 121.55.
     ("rle", "z80"): 123.0,
     ("rle", "8080"): 126.0,
     ("rle", "8085"): 121.0,
 }
-# Compute tasks whose speed reference must keep entry/exit under 5 percent.
+# Compute tasks whose speed reference must keep entry/exit under 5 percent
+# of the published ticks, measured as ticks(247) - LOOP_COST * 247.
+# huffman is not here: its per-symbol cost depends on the stream bits,
+# so no fixed slope describes it (the marginal slope over n=225..247
+# extrapolates to a negative intercept). Its entry is checked directly
+# instead: the timed n=0 run in the sweep must also stay under 5 percent.
 # fadd and fdiv run 32 library calls, not n byte steps, so the n-based
-# remainder does not describe them.
-COMPUTE_TASKS = ("byte-sum", "isort", "huffman", "rle")
+# remainder does not describe them either.
+COMPUTE_TASKS = ("byte-sum", "isort", "rle")
 # 16-node tree in the Coleco node format. None keeps the LCG byte (a symbol).
 HUFF_TREE = (
     (1, 2),
@@ -642,13 +641,29 @@ def z88dk_root() -> Path | None:
     return Path(zcc).resolve().parents[1]
 
 
+def math32_lib(cpu: str) -> Path | None:
+    root = z88dk_root()
+    if root is None:
+        return None
+    name = "math32" if cpu == "z80" else f"math32_{cpu}"
+    return root / "lib" / "clibs" / f"{name}.lib"
+
+
 def has_math32(cpu: str) -> bool:
-    """True when libsrc ships a math32 product list for this CPU."""
+    """True when this z88dk ships a math32 product for this CPU.
+
+    The product list in libsrc is the proposal's source; an installed
+    tree may ship the built library without libsrc, so the linkable
+    product itself also counts. Either way the float tasks link it.
+    """
     root = z88dk_root()
     if root is None:
         return False
     listed = root / "libsrc" / "math" / "float" / "math32" / f"newlibfiles_{cpu}.lst"
-    return listed.is_file()
+    if listed.is_file():
+        return True
+    lib = math32_lib(cpu)
+    return lib is not None and lib.is_file()
 
 
 def math32_link_args(cpu: str) -> list[str]:
@@ -658,7 +673,7 @@ def math32_link_args(cpu: str) -> list[str]:
     name = "math32" if cpu == "z80" else f"math32_{cpu}"
     lib = root / "lib" / "clibs" / f"{name}.lib"
     if not lib.is_file():
-        raise RuntimeError(f"math32 product list exists but {lib} does not")
+        raise RuntimeError(f"math32 product exists but {lib} does not")
     return [f"-L{lib.parent}", f"-l{name}"]
 
 
@@ -1068,11 +1083,15 @@ def math32_symbol(task_name: str) -> str | None:
     return None
 
 
-def check_float_map(task_name: str, syms: dict[str, int], where: str) -> None:
+def check_float_map(task_name: str, syms: dict[str, int], where: str, require_symbol: bool = False) -> None:
+    # The reference must call the shipped callee (the proposal's float
+    # check). A compiler build is judged by its checksum instead: a
+    # compiler with its own soft-float runtime is a score, not a prove
+    # failure. printf must stay out of every float image either way.
     symbol = math32_symbol(task_name)
     if symbol is None:
         return
-    if symbol not in syms:
+    if require_symbol and symbol not in syms:
         fail(f"{where} map has no {symbol}")
     if "_printf" in syms or "printf" in syms:
         fail(f"{where} map references printf")
@@ -1086,7 +1105,7 @@ def build_reference(task_name: str, task_def: str, cpu: str, abi: str, asm_name:
     work, syms, image = link_image(
         slug, cpu, abi, task_def, units, goal, math32=task_name in FLOAT_NAMES, sweep=sweep
     )
-    check_float_map(task_name, syms, f"reference {task_name} {cpu} {abi} {goal}")
+    check_float_map(task_name, syms, f"reference {task_name} {cpu} {abi} {goal}", require_symbol=True)
     # A sweep image does not derive n. The unpatched word is 0, and a
     # strlen plant of 65535 steps would walk off the buffer. The caller
     # patches every proof length itself.
@@ -1258,6 +1277,26 @@ def main() -> int:
                             f"sweep {task_name} {cpu} {abi} n={n_len} "
                             f"got {run_s['result']} expected {run_s['expected']} "
                             f"log={run_s['log_ok']}"
+                        )
+                if task_name == "huffman":
+                    # Entry check replacing the slope remainder: a timed
+                    # n=0 run is pure entry/exit/setup. It must stay
+                    # under 5 percent of the published n=247 ticks, and
+                    # the n=0 checksum must fold to the empty fold.
+                    pub = (references.get((task_name, cpu, abi, speed_asm, "speed")) or {}).get("runs", {}).get(PUBLISHED_SEED, {})
+                    entry = patch_and_run(
+                        cpu, swept["work"], swept["syms"], image,
+                        SWEEP_SEED, task_name, True, 0, SWEEP_FILL,
+                    )
+                    if not entry["ok"] or entry["ticks"] is None:
+                        fail(
+                            f"huffman {cpu} {abi} n=0 entry run "
+                            f"got {entry['result']} expected {entry['expected']}"
+                        )
+                    elif pub.get("ticks") and entry["ticks"] >= 0.05 * pub["ticks"]:
+                        fail(
+                            f"huffman {cpu} {abi} n=0 entry {entry['ticks']} "
+                            f"is not under 5 percent of {pub['ticks']}"
                         )
 
     rows = []
@@ -1607,16 +1646,16 @@ def write_report(versions, git_head, ref_rows, rows, indexes, float_indexes, bro
             parts.append(f"{cpu} {abi} {ticks_n} T / {nbytes} bytes{extra}")
         return "; ".join(parts)
 
-    a(f"Speed references are the fastest general sequence inside `max(4 * size_reference_bytes, size_reference_bytes + 64)` for that task, CPU and ABI. This run has {measured_cells} measured cells, {absent} absent rows and {no_float} no-float rows ({len(rows)} rows in the compiler table) and {len(FAILURES)} failures. `compilers.toml` was not retuned. A correct compiler cell faster than its reference is an oracle fault.")
+    a(f"Speed references are the fastest general sequence inside `max(4 * size_reference_bytes, size_reference_bytes + 64)` for that task, CPU and ABI that also satisfies the 5 percent entry rule at the scored n (byte-sum, isort and rle by slope remainder; huffman by its timed n=0 entry run, because its per-symbol cost depends on the stream bits). This run has {measured_cells} measured cells, {absent} absent rows and {no_float} no-float rows ({len(rows)} rows in the compiler table) and {len(FAILURES)} failures. `compilers.toml` was not retuned. A correct compiler cell faster than its reference is an oracle fault.")
     a("")
     a("The speed body is correct for any uint16 n and for a buffer at any address. The proof sweep covers n = 1, 2, 7, 64, 255, 256, 257, 512 and 1024 on 2048-byte buffers at offset 1 mod 256. Size references for byte-sum, 8080/8085 screen-copy and serial-out keep the short page-aligned `inc l` loop. That loop sets the budget and is not the speed score. z80 screen-copy's size reference is `ldir`, so it is the speed reference as well. isort, huffman, rle, fadd and fdiv use one sequence for both goals, and that sequence is general.")
     a("")
     a(f"- byte-sum speed: `add a,(hl)` / `inc hl` and a 16-bit count. z80 is 26 T (`djnz`), 8080 and 8085 are 27 T (`dec b` / `jp nz`). The size loop stays `inc l` on the scored page. {speed_bits('byte-sum')}.")
     a("- screen-copy speed, z80: `ldir`, with n = 0 skipped because `ldir` of length 0 copies 65536 bytes. One `ldi` plus a jump is 26 T and loses to `ldir`. " + speed_bits("screen-copy") + ".")
     a("- screen-copy speed, 8080 and 8085: one odd byte, then two stack pairs per trip. The pair count is 16-bit, pointers use `inc hl` / `inc de`, and the caller's SP is saved and restored. 8085 stores with `ld (de),hl` (32 T per pair). 8080 stores a popped pair through HL (34 T per pair) because it has no `ld (de),hl` and no `ld sp,de`. A four-pair body does not fit the budget. The size loops stay the one-byte `inc l` / `inc e` B-counter.")
-    a("- serial-out speed, z80: a non-zero high byte emits 256-byte `otir` pages. The low byte is eight `outi` per trip on smallc and sdcccall(1), and four on zsdcc, then `otir` for the remainder. `outi` leaves DE alone, so sdcccall(1) keeps its return address there. Eight `outi` does not fit the zsdcc budget. " + speed_bits("serial-out") + ".")
-    a("- serial-out speed, 8080 and 8085: one odd byte, then one stack pair and two immediate OUTs per trip. A two-pair body does not fit the 80-byte budget. The size loop stays `inc l` and `out (n),a`.")
-    a("- lib-strlen speed: z80 keeps `cpir` (non-match 21 T, match 16 T), which already has no page-alignment assumption. 8080 and 8085 use eight `cp (hl)` / `jp z` / `inc hl` and then jump back. The matching compare does not increment, and the length is the pointer difference. A 256-step `inc l` chain does not fit the budget. " + speed_bits("lib-strlen") + ".")
+    a("- serial-out speed, z80: a non-zero high byte emits 256-byte `otir` pages. The low byte is an `outi` unroll filling each ABI budget (eight per trip on smallc and sdcccall(1), sixteen on zsdcc, whose 27-byte size reference allows 108 bytes), then `otir` for the remainder. `outi` leaves DE alone, so sdcccall(1) keeps its return address there. " + speed_bits("serial-out") + ".")
+    a("- serial-out speed, 8080 and 8085: one odd byte, then one stack pair and two immediate OUTs per trip. A measured two-pair body (odd pair first, then two pairs per trip) is 95 bytes at 7168 T on 8080 and does not fit the 80-byte budget. The size loop stays `inc l` and `out (n),a`.")
+    a("- lib-strlen speed: z80 keeps `cpir` (non-match 21 T, match 16 T), which already has no page-alignment assumption. 8080 and 8085 use ten `cp (hl)` / `jp z` / `inc hl` and then jump back, the widest unroll inside each budget (twelve compares are 95 bytes on 8080 and 90 on 8085). The matching compare does not increment, and the length is the pointer difference. A 256-step `inc l` chain does not fit the budget. " + speed_bits("lib-strlen") + ".")
     a("- lib-strlen size: `call _strlen` in `src/runtime.asm`. The body stays in `code_lib`, so it is not kernel bytes. The runtime scan uses `inc hl`.")
     a("- Entry: smallc and zsdcc walk the argument block once (18 bytes). 8085 smallc uses LDSI / LHLX (13 bytes). sdcccall(1) stays the 10-byte entry. Caller-cleanup blocks that are popped are pushed back. Serial keeps its own per-ABI entry so the speed body can see both bytes of n.")
     a("- Harness: the destination is prefilled with the complement of the source, so a store skipped because the byte is 0xFF fails seed 0x1357 (that seed has 0xFF at index 39). The scored buffers are page-aligned and 256 bytes. The sweep buffers are 2048 bytes at offset 1 mod 256. Screen-copy skips n = 0. A low-byte B-counter is only the size reference, where the scored n fits in one byte.")
@@ -1640,7 +1679,7 @@ def write_report(versions, git_head, ref_rows, rows, indexes, float_indexes, bro
     a("")
     a("The C is the stdcbench / libcvu function. `kernel()` fills runtime buffers and calls it. One sequence is both the speed reference and the size reference. The previous four-task report had 128 measured cells, 24 absent rows and 152 compiler-table rows. Absent rows are missing compilers and CPUs.")
     a("")
-    a("isort is `spm_sort` of 20 `struct cvu_sprite` values, with the Coleco get/set clamp. The const `y_startpositions` tables are not linked. The kernel writes the sprite fields from the runtime page, writes the identity list, and runs the stdcbench update `n` times (`i % 20`, plus 30 when `i % 8 == 0`, plus 1, then the clamp). The checksum folds 40 bytes: 20 list indexes, then 20 Y values in sprite-index order. x, name and tag are stored with the struct. Huffman is `cvu_get_huffman_iterative`. The recursive walker is the same branches with a call and is not a measured task. The harness builds a 16-node tree in the Coleco node format; a 255-node tree does not fit the page. Symbol bytes and the bitstream stay LCG bytes. RLE is `cvu_get_rle`. The escape byte is loaded from src[0], where the harness writes `0x5A`. The stream takes the literal path and the escape-run path, and the count is never 0. Huffman and RLE are separate tasks so each measured kernel is one of those functions.")
+    a("isort is `spm_sort` of 20 `struct cvu_sprite` values, with the Coleco get/set clamp. The const `y_startpositions` tables are not linked. The kernel writes the sprite fields from the runtime page, writes the identity list, and runs the stdcbench update `n` times (`i % 20`, plus 30 when `i % 8 == 0`, plus 1, then the clamp). The checksum folds 40 bytes: 20 list indexes, then 20 Y values in sprite-index order. x, name and tag are stored with the struct but do not change the fold: in stdcbench they are never read by the sort and never validated either, and as external globals their stores cannot be deleted by a `-c` compiler without link-time optimisation (a kernel variant with those stores removed passes both seeds and saves only about 0.3 percent of the sccz80 speed ticks, 6375652 against 6394372, so the fold follows the stdcbench validation set). Huffman is `cvu_get_huffman_iterative`. The recursive walker is the same branches with a call and is not a measured task. The harness builds a 16-node tree in the Coleco node format; a 255-node tree does not fit the page. Symbol bytes and the bitstream stay LCG bytes. RLE is `cvu_get_rle`. The escape byte is loaded from src[0], where the harness writes `0x5A`. The stream takes the literal path and the escape-run path, and the count is never 0. Huffman and RLE are separate tasks so each measured kernel is one of those functions.")
     a("")
 
     def ref_speed(task: str, cpu: str, abi: str) -> tuple[int | None, int | None]:
@@ -1660,13 +1699,15 @@ def write_report(versions, git_head, ref_rows, rows, indexes, float_indexes, bro
 
     a(f"Reference speed at n = 247, both seeds passing: isort {ref_text('isort')}. huffman {ref_text('huffman')}. rle {ref_text('rle')}. zsdcc matches smallc on z80 because the body is the same and the prologue is the same length.")
     a("")
+    a("Two reference bodies moved in this round. The isort Y key is inlined at both sort sites with the key in C and the shift index in B (the subroutine-plus-memory form measured 2278026 T on z80 smallc). The huffman stream pointer lives in a memory word loaded only at a refill, so node lookups need no HL push/pop (the HL-resident form measured 241534 T on z80 smallc).")
+    a("")
     a("spth's Coleco IY routines were translated to z88dk-z80asm and linked with this prologue on the same page. Both seeds matched. Huffman human kernel: 290597 T / 205 bytes (smallc and zsdcc), 290550 T / 199 bytes (sdcc1). The walker is 89 bytes and the input helper is 10. RLE human kernel: 103257 T / 176 bytes (smallc and zsdcc), 103210 T / 170 bytes (sdcc1). The walker is 76 bytes and the input helper is 10. Those kernels are slower and larger than the reference on every z80 ABI, so the reference keeps the portable sequence. 8080 and 8085 have no IY form. isort has no hand assembly in that set.")
     a("")
     a("## fadd and fdiv")
     a("")
     a("Each kernel does 32 binary32 operations on the runtime page: `s[i] + s[32 + i]` and `s[i] / s[32 + i]`. `n` is not the iteration count. The harness clears the sign and sets exponent 127 on all 64 floats before the call, and the checksum folds the 128 result bytes. The divisor is not zero. The seven-task slice index does not include these scores. The float index beside it is the geometric mean of the two, for compilers and CPUs that have both.")
     a("")
-    a("The reference calls `m32_fsadd_callee` or `m32_fsdiv_callee` with the right-hand value in DEHL and the left-hand value under the return address. That is the body of `l_f32_add` / `l_f32_div` and of the zsdcc callee entry. One sequence is both goals. The library section is `code_fp_math32`, so it is not kernel bytes. The timed region does not call `printf`. A CPU whose `newlibfiles_<cpu>.lst` is missing is `no float`, not 0. z80, 8080 and 8085 each have a product in this tree, and the three products agreed on both seeds. The host add is math32's jam-sticky add. The host divide is binary32 round-ties-even. fadd and fdiv are not in the 5 percent check: the loop runs 32 times, and one math32 call dwarfs the back-edge.")
+    a("The reference calls `m32_fsadd_callee` or `m32_fsdiv_callee` with the right-hand value in DEHL and the left-hand value under the return address. That is the body of `l_f32_add` / `l_f32_div` and of the zsdcc callee entry. One sequence is both goals. The library section is `code_fp_math32`, so it is not kernel bytes. The timed region does not call `printf` (the runner fails the prove if a float image map references `printf`). The reference map must show the callee symbol; compiler builds are judged by the checksum, so a compiler with its own soft-float runtime scores normally instead of failing the prove. A CPU with no math32 product (neither its `newlibfiles_<cpu>.lst` nor a built `math32*.lib`) is `no float`, not 0. z80, 8080 and 8085 each have a product in this tree, and the three products agreed on both seeds. The host add is math32's jam-sticky add. The host divide is binary32 round-ties-even. fadd and fdiv are not in the 5 percent check: the loop runs 32 times, and one math32 call dwarfs the back-edge.")
     a("")
     a(f"Reference speed, both seeds passing: fadd {ref_text('fadd')}. fdiv {ref_text('fdiv')}. zsdcc matches smallc on z80 when the prologue is the same length.")
     a("")

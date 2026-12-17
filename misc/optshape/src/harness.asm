@@ -413,6 +413,9 @@ ENDIF
 IF TASK_SCREEN + TASK_HUFFMAN + TASK_RLE + TASK_ISORT + TASK_FADD + TASK_FDIV
 sum_fold:
     ld hl, 0
+    ld a, b
+    or c
+    jp z, sum_fold_store
     ld de, bench_dst
 sum_fold_loop:
     ld a, (de)
@@ -430,6 +433,7 @@ sum_fold_nc:
     ld a, b
     or c
     jp nz, sum_fold_loop
+sum_fold_store:
     ld (_bench_result), hl
     ret
 ENDIF

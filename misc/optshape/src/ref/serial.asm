@@ -9,13 +9,15 @@
 ; It is not the speed score.
 ;
 ; z80 speed: a non-zero high byte emits 256-byte otir pages (IX holds
-; the count; dec ixh is the page countdown). The low byte is four
-; outi per trip on zsdcc and eight on smallc and sdcccall(1), then an
-; otir of the 0..7 remainder. outi is 16 T and otir is 21 T, so the
-; unroll is faster and still a fixed body. A 16-outi body, and an
-; 8-outi body on zsdcc, does not fit
-; max(4 * size_bytes, size_bytes + 64). C is the port 0xD0. outi puts
-; the post-decrement B on the high address byte; the checker compares
+; the count; dec ixh is the page countdown). The low byte is an outi
+; unroll, then an otir of the remainder below the unroll width.
+; outi is 16 T and otir is 21 T, so the unroll is faster and still a
+; fixed body. The width fills each ABI budget: eight outi on smallc
+; (77 bytes of the 78-byte cap from its 14-byte size reference) and
+; sdcccall(1) (75 of 76), sixteen on zsdcc (103 of 108 from its
+; 27-byte size reference; a 4-outi body there measured 5104 T
+; against 4572 T for sixteen). C is the port 0xD0. outi puts the
+; post-decrement B on the high address byte; the checker compares
 ; the low 8 bits.
 ;
 ; 8080 and 8085 speed: one odd byte, then one stack pair per trip.
@@ -136,10 +138,10 @@ se_low:
     ; C is the remaining low count, 1..255. IX is free after this.
 IF ABI_ZSDCC
     ld a, c
-    and 3
+    and 15
     ld (se_rem), a
     ld a, c
-    and 0xFC
+    and 0xF0
 ELSE
     ld a, c
     and 7
@@ -152,7 +154,7 @@ ENDIF
     ld c, 0xD0
 se_main:
 IF ABI_ZSDCC
-    REPT 4
+    REPT 16
         outi
     ENDR
 ELSE

@@ -6,12 +6,15 @@
 ; byte is 21 T and the matching NUL is 16 T. A compare/branch unroll
 ; does not beat that, and cpir has no page-alignment assumption.
 ;
-; 8080 and 8085 have no cpir. Eight compares per trip, each
+; 8080 and 8085 have no cpir. Ten compares per trip, each
 ; cp (hl) / jp z / inc hl, then jp back. The matching compare does
-; not increment. Partial unroll stays inside the speed budget; a
-; 256-long straight chain does not, and inc l would wrap a page.
+; not increment. Ten is the widest unroll inside the budget on
+; both CPUs (8080: 85 of 88 bytes from its 22-byte size reference;
+; 8085: 80 of 80 from its 16-byte reference; twelve compares are
+; 95 and 90 bytes). A 256-long straight chain does not fit either,
+; and inc l would wrap a page.
 ;   8080 continuing byte: cp (hl) 7 / jp z 10 / inc hl 5 = 22 T,
-;   plus one jp per eight bytes.
+;   plus one jp per ten bytes.
 ;   8085: cp (hl) 7 / jp z 7 / inc hl 6 = 20 T, plus that jp.
 
     INCLUDE "prologue.inc"
@@ -29,7 +32,7 @@ IF __CPU_Z80
 ELSE
     xor a
 st_loop:
-    REPT 8
+    REPT 10
         cp (hl)
         jp z, st_done
         inc hl

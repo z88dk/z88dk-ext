@@ -6,9 +6,13 @@
 ; source keeps the function pointer.
 ;
 ; The node bytes are copied once onto a page-aligned table so a
-; lookup is ld hl,table / ld l,offset. The stream itself is a full
-; pointer: inc hl, any alignment, any length. The symbol count is
-; the full 16-bit n. Output is inc de through a saved pointer.
+; lookup is ld hl,table / ld l,offset. The stream pointer is a
+; memory word (hf_ip), loaded only at a refill, so the walk needs
+; no push/pop of HL around a lookup: any alignment, any length.
+; The symbol count is the full 16-bit n. The output pointer is a
+; memory word stepped at each emit. (Keeping the stream in HL cost
+; a push/pop pair at every descend and emit: 241534 T on z80 smallc
+; against 207085 T for the memory-pointer form, at 188 bytes.)
 ; z80 shifts with srl. 8080 and 8085 rotate with rrca; only bit 0 is
 ; tested, and the buffer is replaced at the next refill.
 ;
@@ -41,27 +45,28 @@ hf_copy:
     ld a, (hl)
     ld (hf_rs), a
     inc hl
+    ld (hf_ip), hl
     ld b, 8
     ld c, 0
 
 hf_sym:
-    push hl
     ld hl, (hf_n)
     ld a, h
     or l
     jp z, hf_stop
     dec hl
     ld (hf_n), hl
-    pop hl
     ld a, (hf_root)
     ld d, a
 hf_walk:
     ld a, b
     cp 8
     jp nz, hf_shift
+    ld hl, (hf_ip)
     ld a, (hl)
     ld c, a
     inc hl
+    ld (hf_ip), hl
     ld b, 0
     jp hf_bit
 hf_shift:
@@ -106,34 +111,25 @@ hf_down:
     ld a, d
     add a, a
     add a, e
-    push hl
     ld hl, hf_nodes
     ld l, a
     ld d, (hl)
-    pop hl
     jp hf_walk
 hf_emit:
     ld a, d
     add a, a
     add a, e
-    push hl
     ld hl, hf_nodes
     ld l, a
     ld a, (hl)
-    pop hl
-    push bc
-    push hl
-    ld c, a
+    ld e, a
     ld hl, (hf_dst)
-    ld (hl), c
+    ld (hl), e
     inc hl
     ld (hf_dst), hl
-    pop hl
-    pop bc
     jp hf_sym
 
 hf_stop:
-    pop hl
 hf_done:
     INCLUDE "epilogue.inc"
 
@@ -150,6 +146,8 @@ hf_nodes:
 hf_n:
     defw 0
 hf_dst:
+    defw 0
+hf_ip:
     defw 0
 hf_root:
     defb 0
