@@ -1,4 +1,6 @@
-; Insertion-sort reference. One sequence serves both goals. It is the
+; Insertion-sort reference. The size body is the short sequence and
+; sets the speed budget. The speed body is the key table under
+; OPT_SPEED. Both follow the
 ; stdcbench shape: 20 sprites of 4 bytes, Coleco signed Y, stable
 ; insertion sort, then the inner update (i % 20, +30 when i % 8 == 0,
 ; then +1, clamp to [-32, 207]) run n times.
@@ -13,13 +15,25 @@
 ; used on every CPU (jr and djnz are not 8080 or 8085 instructions; a
 ; taken jp is also cheaper than a taken jr on z80).
 ;
-; The Coleco Y key (stored byte + 32) is inlined at both sort sites;
-; BC is free inside is_sort, so the key lives in C and the shift
-; index j in B for the whole inner loop. so_i and so_temp stay in
-; memory, touched once per insertion. A subroutine for the key cost
-; a call and a return at every compare: inlining it and keeping
-; key/j in BC measured 1845717 T on z80 smallc against 2278026 T
-; for the memory-variable subroutine form, at 305 kernel bytes.
+; The Coleco Y key (stored byte + 32) is inlined at both sort sites
+; of the size body. BC is free inside is_sort, so the key lives in C
+; and the shift index j in B for the whole inner loop. so_i and
+; so_temp stay in memory, touched once per insertion. A subroutine
+; for the key cost a call and a return at every compare: inlining it
+; and keeping key/j in BC measured 1845717 T on z80 smallc against
+; 2278026 T for the memory-variable subroutine form, at 305 kernel
+; bytes. That body is the size reference. It sets the speed budget.
+;
+; Speed (OPT_SPEED): the same outer update, with the key kept in a
+; 20-byte table. Before the n loop, is_keys[i] = sprite[i].y + 32.
+; After each Y store the new key is written (DE still holds i * 4
+; from the sprite address). Both probes load the key byte. C and B
+; stay the inserted key and the shift index. Rebuilding the table on
+; every sort is slower than the inline body. Measured speed at
+; n = 247: 1699002 T / 333 bytes on z80 smallc and zsdcc, 1714849 T /
+; 336 bytes on 8080, 1682834 T / 331 bytes on 8085, 1698955 T / 327
+; bytes on sdcc1. The marginal cost, (ticks(247) - ticks(225)) / 22,
+; is 6639.64 / 6702.14 / 6581.36 on z80 / 8080 / 8085.
 
     INCLUDE "prologue.inc"
 
@@ -46,6 +60,27 @@ is_id:
     ld (is_i), a
     ld (is_i+1), a
     ld (is_m), a
+
+IF OPT_SPEED
+    ; One fill. A table rebuilt inside every is_sort measured slower
+    ; than the inlined size body (2016779 T on z80 smallc).
+    ld hl, is_sprites
+    ld de, is_keys
+    ld b, 20
+is_keyfill:
+    ld a, (hl)
+    add a, 32
+    ld (de), a
+    inc de
+    ld a, l
+    add a, 4
+    ld l, a
+    jp nc, is_keyfill_nc
+    inc h
+is_keyfill_nc:
+    dec b
+    jp nz, is_keyfill
+ENDIF
 
 is_outer:
     ld a, (is_i)
@@ -102,6 +137,18 @@ is_neg:
 is_store:
     ld a, c
     ld (hl), a
+IF OPT_SPEED
+    ; DE is still i * 4 and D is 0. Two rotates make the key index.
+    ld a, e
+    rrca
+    rrca
+    ld e, a
+    ld a, c
+    add a, 32
+    ld hl, is_keys
+    add hl, de
+    ld (hl), a
+ENDIF
     ld a, (is_m)
     inc a
     cp 20
@@ -159,6 +206,13 @@ is_sfor:
     ld a, (hl)
     ld (so_temp), a
     push hl
+IF OPT_SPEED
+    ld e, a
+    ld d, 0
+    ld hl, is_keys
+    add hl, de
+    ld c, (hl)
+ELSE
     add a, a
     add a, a
     ld e, a
@@ -168,6 +222,7 @@ is_sfor:
     ld a, (hl)
     add a, 32
     ld c, a
+ENDIF
     pop hl
     ld a, (so_i)
     ld b, a
@@ -178,6 +233,16 @@ is_while:
     dec hl
     ld a, (hl)
     push hl
+IF OPT_SPEED
+    ld e, a
+    ld d, 0
+    ld hl, is_keys
+    add hl, de
+    ld a, (hl)
+    ld e, a
+    ld a, c
+    cp e
+ELSE
     add a, a
     add a, a
     ld e, a
@@ -189,6 +254,7 @@ is_while:
     ld e, a
     ld a, c
     cp e
+ENDIF
     pop hl
     jp nc, is_back
     ld a, (hl)
@@ -222,3 +288,7 @@ so_i:
     defb 0
 so_temp:
     defb 0
+IF OPT_SPEED
+is_keys:
+    defs 20
+ENDIF

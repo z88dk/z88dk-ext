@@ -81,11 +81,11 @@ LOOP_COST = {
     ("byte-sum", "z80"): 26.0,
     ("byte-sum", "8080"): 27.0,
     ("byte-sum", "8085"): 27.0,
-    # isort marginal cost between n=225 and n=247. z80 7217.68,
-    # 8080 7297.18, 8085 7160.41 (inlined key, key/j in BC).
-    ("isort", "z80"): 7217.0,
-    ("isort", "8080"): 7297.0,
-    ("isort", "8085"): 7160.0,
+    # isort speed marginal between n=225 and n=247. z80 6639.64,
+    # 8080 6702.14, 8085 6581.36 (key table, key/j in BC).
+    ("isort", "z80"): 6639.0,
+    ("isort", "8080"): 6702.0,
+    ("isort", "8085"): 6581.0,
     # rle inc hl / inc de, 16-bit count. Slope 123.27 / 126.27 / 121.55.
     ("rle", "z80"): 123.0,
     ("rle", "8080"): 126.0,
@@ -1648,7 +1648,7 @@ def write_report(versions, git_head, ref_rows, rows, indexes, float_indexes, bro
 
     a(f"Speed references are the fastest general sequence inside `max(4 * size_reference_bytes, size_reference_bytes + 64)` for that task, CPU and ABI that also satisfies the 5 percent entry rule at the scored n (byte-sum, isort and rle by slope remainder; huffman by its timed n=0 entry run, because its per-symbol cost depends on the stream bits). This run has {measured_cells} measured cells, {absent} absent rows and {no_float} no-float rows ({len(rows)} rows in the compiler table) and {len(FAILURES)} failures. `compilers.toml` was not retuned. A correct compiler cell faster than its reference is an oracle fault.")
     a("")
-    a("The speed body is correct for any uint16 n and for a buffer at any address. The proof sweep covers n = 1, 2, 7, 64, 255, 256, 257, 512 and 1024 on 2048-byte buffers at offset 1 mod 256. Size references for byte-sum, 8080/8085 screen-copy and serial-out keep the short page-aligned `inc l` loop. That loop sets the budget and is not the speed score. z80 screen-copy's size reference is `ldir`, so it is the speed reference as well. isort, huffman, rle, fadd and fdiv use one sequence for both goals, and that sequence is general.")
+    a("The speed body is correct for any uint16 n and for a buffer at any address. The proof sweep covers n = 1, 2, 7, 64, 255, 256, 257, 512 and 1024 on 2048-byte buffers at offset 1 mod 256. Size references for byte-sum, 8080/8085 screen-copy and serial-out keep the short page-aligned `inc l` loop. That loop sets the budget and is not the speed score. z80 screen-copy's size reference is `ldir`, so it is the speed reference as well. isort's size reference inlines the Coleco key; its speed reference fills a 20-byte key table once and rewrites that sprite's key after each Y store. huffman, rle, fadd and fdiv use one sequence for both goals, and that sequence is general.")
     a("")
     a(f"- byte-sum speed: `add a,(hl)` / `inc hl` and a 16-bit count. z80 is 26 T (`djnz`), 8080 and 8085 are 27 T (`dec b` / `jp nz`). The size loop stays `inc l` on the scored page. {speed_bits('byte-sum')}.")
     a("- screen-copy speed, z80: `ldir`, with n = 0 skipped because `ldir` of length 0 copies 65536 bytes. One `ldi` plus a jump is 26 T and loses to `ldir`. " + speed_bits("screen-copy") + ".")
@@ -1657,6 +1657,7 @@ def write_report(versions, git_head, ref_rows, rows, indexes, float_indexes, bro
     a("- serial-out speed, 8080 and 8085: one odd byte, then one stack pair and two immediate OUTs per trip. A measured two-pair body (odd pair first, then two pairs per trip) is 95 bytes at 7168 T on 8080 and does not fit the 80-byte budget. The size loop stays `inc l` and `out (n),a`.")
     a("- lib-strlen speed: z80 keeps `cpir` (non-match 21 T, match 16 T), which already has no page-alignment assumption. 8080 and 8085 use ten `cp (hl)` / `jp z` / `inc hl` and then jump back, the widest unroll inside each budget (twelve compares are 95 bytes on 8080 and 90 on 8085). The matching compare does not increment, and the length is the pointer difference. A 256-step `inc l` chain does not fit the budget. " + speed_bits("lib-strlen") + ".")
     a("- lib-strlen size: `call _strlen` in `src/runtime.asm`. The body stays in `code_lib`, so it is not kernel bytes. The runtime scan uses `inc hl`.")
+    a("- isort speed: both probes load a key byte from a 20-byte table filled once before the n loop. Each Y store rewrites that sprite's key. C and B stay the inserted key and the shift index. The size body keeps the inlined `(stored + 32)` form, and that form sets the budget. Rebuilding the table inside every sort measured 2016779 T on z80 smallc and lost to the inlined body.")
     a("- Entry: smallc and zsdcc walk the argument block once (18 bytes). 8085 smallc uses LDSI / LHLX (13 bytes). sdcccall(1) stays the 10-byte entry. Caller-cleanup blocks that are popped are pushed back. Serial keeps its own per-ABI entry so the speed body can see both bytes of n.")
     a("- Harness: the destination is prefilled with the complement of the source, so a store skipped because the byte is 0xFF fails seed 0x1357 (that seed has 0xFF at index 39). The scored buffers are page-aligned and 256 bytes. The sweep buffers are 2048 bytes at offset 1 mod 256. Screen-copy skips n = 0. A low-byte B-counter is only the size reference, where the scored n fits in one byte.")
     a("- Runner: speed kernel bytes above the budget fail the prove. `oracle_fault` is called for every scored cell and is self-tested at startup (faster, tie, slower, and the half-up boundaries).")
@@ -1677,7 +1678,7 @@ def write_report(versions, git_head, ref_rows, rows, indexes, float_indexes, bro
     a("")
     a("## isort, Huffman and RLE")
     a("")
-    a("The C is the stdcbench / libcvu function. `kernel()` fills runtime buffers and calls it. One sequence is both the speed reference and the size reference. The previous four-task report had 128 measured cells, 24 absent rows and 152 compiler-table rows. Absent rows are missing compilers and CPUs.")
+    a("The C is the stdcbench / libcvu function. `kernel()` fills runtime buffers and calls it. Huffman and RLE use one sequence for both goals. isort's size reference inlines the Coleco key; its speed reference is the 20-byte key table. The previous four-task report had 128 measured cells, 24 absent rows and 152 compiler-table rows. Absent rows are missing compilers and CPUs.")
     a("")
     a("isort is `spm_sort` of 20 `struct cvu_sprite` values, with the Coleco get/set clamp. The const `y_startpositions` tables are not linked. The kernel writes the sprite fields from the runtime page, writes the identity list, and runs the stdcbench update `n` times (`i % 20`, plus 30 when `i % 8 == 0`, plus 1, then the clamp). The checksum folds 40 bytes: 20 list indexes, then 20 Y values in sprite-index order. x, name and tag are stored with the struct but do not change the fold: in stdcbench they are never read by the sort and never validated either, and as external globals their stores cannot be deleted by a `-c` compiler without link-time optimisation (a kernel variant with those stores removed passes both seeds and saves only about 0.3 percent of the sccz80 speed ticks, 6375652 against 6394372, so the fold follows the stdcbench validation set). Huffman is `cvu_get_huffman_iterative`. The recursive walker is the same branches with a call and is not a measured task. The harness builds a 16-node tree in the Coleco node format; a 255-node tree does not fit the page. Symbol bytes and the bitstream stay LCG bytes. RLE is `cvu_get_rle`. The escape byte is loaded from src[0], where the harness writes `0x5A`. The stream takes the literal path and the escape-run path, and the count is never 0. Huffman and RLE are separate tasks so each measured kernel is one of those functions.")
     a("")
@@ -1699,7 +1700,7 @@ def write_report(versions, git_head, ref_rows, rows, indexes, float_indexes, bro
 
     a(f"Reference speed at n = 247, both seeds passing: isort {ref_text('isort')}. huffman {ref_text('huffman')}. rle {ref_text('rle')}. zsdcc matches smallc on z80 because the body is the same and the prologue is the same length.")
     a("")
-    a("Two reference bodies moved in this round. The isort Y key is inlined at both sort sites with the key in C and the shift index in B (the subroutine-plus-memory form measured 2278026 T on z80 smallc). The huffman stream pointer lives in a memory word loaded only at a refill, so node lookups need no HL push/pop (the HL-resident form measured 241534 T on z80 smallc).")
+    a("Two reference bodies moved in this round. The isort size body inlines the Y key at both sort sites, with the key in C and the shift index in B (the subroutine-plus-memory form measured 2278026 T on z80 smallc). The isort speed body keeps that register pair and loads both probes from a 20-byte key table, filled once before the n loop and rewritten after each Y store. The huffman stream pointer lives in a memory word loaded only at a refill, so node lookups need no HL push/pop (the HL-resident form measured 241534 T on z80 smallc).")
     a("")
     a("spth's Coleco IY routines were translated to z88dk-z80asm and linked with this prologue on the same page. Both seeds matched. Huffman human kernel: 290597 T / 205 bytes (smallc and zsdcc), 290550 T / 199 bytes (sdcc1). The walker is 89 bytes and the input helper is 10. RLE human kernel: 103257 T / 176 bytes (smallc and zsdcc), 103210 T / 170 bytes (sdcc1). The walker is 76 bytes and the input helper is 10. Those kernels are slower and larger than the reference on every z80 ABI, so the reference keeps the portable sequence. 8080 and 8085 have no IY form. isort has no hand assembly in that set.")
     a("")

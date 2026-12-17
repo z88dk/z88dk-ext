@@ -77,7 +77,7 @@ with no math32 product is `no float`, not 0.
 | screen-copy | stores through a `volatile` pointer | z80 both goals: `ldir`, skipping n = 0. 8080/8085 size: one-byte `inc l` / `inc e` B-counter. Speed: one odd byte, then two stack pairs per trip, any n and any alignment |
 | serial-out | `__sfr __at 0xD0` | size: one-byte `inc l` B-counter, immediate `out (n),a`. Speed: z80 `otir` pages plus an `outi` unroll filling the ABI budget (eight, or sixteen on zsdcc); 8080/8085 one stack pair per trip |
 | lib-strlen | calls `strlen` and stores the length | speed: `cpir` on z80; ten `cp (hl)` / `jp z` / `inc hl` on 8080 and 8085. Size: `call _strlen` |
-| isort | `spm_sort` of 20 `struct cvu_sprite`, then the stdcbench Y update `n` times | one `jp` sequence for both goals. Coleco signed Y, stable insertion |
+| isort | `spm_sort` of 20 `struct cvu_sprite`, then the stdcbench Y update `n` times | size: inlined Coleco key, key in C and shift index in B. Speed: 20-byte key table, filled once and rewritten after each Y store |
 | huffman | iterative `cvu_get_huffman`, `n` symbols | register-resident walk for both goals. z80 `srl`; 8080 and 8085 `rrca` |
 | rle | `cvu_get_rle`, `n` output bytes | inlined input, `left` in C, escape in memory. One sequence for both goals |
 | fadd | 32 runtime `float` additions, `s[i] + s[32 + i]` | `m32_fsadd_callee` plus the call setup, both goals |
@@ -126,8 +126,9 @@ that are not page-aligned. The proof rebuilds each speed reference
 with 2048-byte buffers at offset 1 mod 256 and checks n = 1, 2, 7,
 64, 255, 256, 257, 512 and 1024 at seed `0x1357`. z80 screen-copy's
 size reference is `ldir`, which is already general, so it is the
-speed reference too. isort, huffman, rle, fadd and fdiv each use one
-sequence for both goals, so that sequence is general.
+speed reference too. isort's size reference inlines the Coleco key
+and its speed reference is the key table. huffman, rle, fadd and
+fdiv each use one sequence for both goals, so that sequence is general.
 
 Byte-sum, isort and rle are the compute tasks checked by slope
 remainder. Library and I/O tasks are exempt. Screen-copy is not in
@@ -143,8 +144,9 @@ byte-sum, isort and rle speed references at seed `0x1357` and
 requires the remainder to be at least 0 and under 5 percent.
 Byte-sum's payload is 26 T on z80 and 27 T on 8080 and 8085. A pair
 unroll is about 19 T/byte and still misses 5 percent, so the speed
-reference stays one byte per trip. isort and rle use the measured
-marginal cost of the general-pointer body. The inner-loop comments
+reference stays one byte per trip. isort uses the measured marginal
+cost of the key-table body. rle uses the measured marginal cost of
+the general-pointer body. The inner-loop comments
 in `src/ref/` and the "Reference candidates reviewed" section of
 `REPORT.md` record the costs, the remainders, and the sequences that
 were tried and rejected.
@@ -204,7 +206,10 @@ on 8080, 30972 / 86 on 8085, and 31385 / 85 on sdcc1. The human kernels
 are slower and larger on every z80 ABI, so
 the reference keeps one portable sequence per task for both goals.
 8080 and 8085 have no IY form of those routines. isort has no hand
-assembly in that set. Its reference is the lowering of `spm_sort`.
+assembly in that set. Its size reference is the inlined lowering of
+`spm_sort`. Its speed reference keeps the same Coleco `+ 32` order in
+a 20-byte key table: one fill before the n loop, one key store after
+each Y store, and both sort probes load that byte.
 
 Before these three tasks the committed report had 128 measured cells,
 24 absent rows and 152 compiler-table rows. Absent rows are missing
