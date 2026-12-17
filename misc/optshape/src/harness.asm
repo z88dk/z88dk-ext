@@ -91,8 +91,10 @@ bench_done:
 ; proposal range 64..256 and inside the 256-byte buffers.
 ; Then 256 bytes of s = s * 33 + 1, low byte stored. For lib-strlen,
 ; every byte before the last is forced non-zero and that last byte is 0.
-; Destination bytes start at 0xFF so a dropped store cannot look like a
-; copied zero.
+; Destination bytes start as the complement of the source. A prefill of
+; 0xFF is not enough: seed 0x1357 stores 0xFF at source index 39, so a
+; kernel that skips 0xFF stores matches both seeds. The complement
+; differs from the source at every index, including 0 and 0xFF.
 bench_prepare:
     ld hl, (_bench_seed)
     ld a, l
@@ -125,11 +127,15 @@ prep_fill:
     ld a, b
     or c
     jp nz, prep_fill
-    ld hl, bench_dst
+    ld hl, bench_src
+    ld de, bench_dst
     ld bc, 256
 prep_dst:
-    ld (hl), 0xFF
+    ld a, (hl)
+    cpl
+    ld (de), a
     inc hl
+    inc de
     dec bc
     ld a, b
     or c
@@ -196,6 +202,9 @@ IF TASK_SERIAL
 ENDIF
 
     SECTION bss
+    ; Page-align the buffers so a one-byte pointer walk can use inc l
+    ; / inc e inside 256 bytes without crossing a page. n is at most 256.
+    ALIGN 256
 bench_src:
     defs 256
 bench_dst:

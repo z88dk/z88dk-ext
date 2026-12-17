@@ -20,8 +20,11 @@ That runs `python3 scripts/optshape.py prove`. The runner rebuilds
 `build/`, writes `REPORT.md` here, and copies the report and the exact
 argv log to the proof directory. That directory is `build/proof` by
 default; set `OPTSHAPE_PROOF` to an absolute path to keep a copy outside
-the tree. No personal path is baked into the example. `build/` is
-generated and is not part of the example sources.
+the tree. The example sources do not bake in a personal path. The
+runner still checks `~/src/sdcc/bin/sdcc` when `sdcc` is not on `PATH`
+and `OPTSHAPE_SDCC` is unset; that fallback is documented with the
+compiler table below. `build/` is generated and is not part of the
+example sources.
 
 Speed and size references can differ. The runner defines `OPT_SPEED=1`
 when it assembles a speed reference and `OPT_SPEED=0` for a size
@@ -79,12 +82,15 @@ size reference's call stays in the kernel section. The body stays in
 the filler forces every byte before index `n - 1` to be non-zero and
 writes 0 at `n - 1`, so the length is `n - 1`.
 
-Screen-copy prefills the destination with `0xFF`. A dropped store fails
-even when the source byte is 0. Serial-out's checksum word is `n`. The
-real check is the Lua `io_out` log (`scripts/io_log.lua`). ticks reports
-the 16-bit port, because `out (n), a` puts `B` on the high address
-byte. The checker compares the low 8 bits with `0xD0` and the value
-byte, in order.
+Screen-copy prefills every destination byte with the complement of the
+source byte at that index. A dropped store fails for every value,
+including 0 and `0xFF` (seed `0x1357` stores `0xFF` at source index 39,
+so a constant `0xFF` prefill does not catch a kernel that skips `0xFF`).
+Serial-out's checksum word is `n`. The real check is the Lua `io_out`
+log (`scripts/io_log.lua`). ticks reports the 16-bit port. Immediate
+`out (n), a` places the accumulator on the high address byte; `outi`
+and `otir` place the post-decrement `B` there. The checker compares
+the low 8 bits with `0xD0` and the value byte, in order.
 
 The proposal's z80 serial row names `out (c), a`. On this ticks model
 a single `out (c), a` is 12 T and `__sfr __at` lowers to `out (n), a`

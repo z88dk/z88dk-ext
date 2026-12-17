@@ -453,9 +453,10 @@ def patch_and_run(cpu: str, work: Path, syms: dict[str, int], image: bytearray, 
     expected = expect_result(task, n, buf)
     log_ok = True
     if task == "serial-out":
-        # ticks reports the 16-bit port. OUT (n), A puts B on the high
-        # byte, so the fixed port is the low 8 bits. The value is the
-        # byte that was sent, in order.
+        # ticks reports the 16-bit port. Immediate OUT (n), A puts A on
+        # the high byte; OUTI / OTIR put the post-decrement B there.
+        # The programmed port is the low 8 bits. The value is the byte
+        # that was sent, in order.
         got = read_log(log_path) if log_path else []
         log_ok = len(got) == n and all(
             (port & 0xFF) == PORT and value == buf[i]

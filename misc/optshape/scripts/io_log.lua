@@ -6,8 +6,9 @@ local path = os.getenv("OPTSHAPE_IO_LOG")
 local out = assert(io.open(path, "w"))
 
 function io_out(port, value, cycles)
-    -- port is the 16-bit address ticks observed. OUT (n), A places B
-    -- on the high byte, so the programmed port is the low 8 bits.
+    -- port is the 16-bit address ticks observed. Immediate OUT (n), A
+    -- places A on the high byte. OUTI / OTIR place the post-decrement
+    -- B there. The programmed port is the low 8 bits either way.
     out:write(string.format("%d %d\n", port, value))
     out:flush()
     return -1
