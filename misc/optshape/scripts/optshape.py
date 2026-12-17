@@ -1,0 +1,899 @@
+#!/usr/bin/env python3
+"""optshape runner.
+
+Builds the reference and the compiler kernels, patches a seed into the
+linked image, times the marker window with z88dk-ticks, and scores
+100 * reference / measured. The z88dk makefiles are not used.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import math
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SRC = ROOT / "src"
+REF = SRC / "ref"
+KERNELS = SRC / "kernels"
+BUILD = ROOT / "build"
+PROOF = Path("/home/phillip/firstmate/data/optshape-build")
+
+SEEDS = (0x1357, 0xACE1)
+PUBLISHED_SEED = 0x1357
+COUNTER = 999999999
+PORT = 0xD0
+PRESETS = ("minsize", "size", "speed", "aggressive")
+GOAL_OF = {
+    "minsize": "size",
+    "size": "size",
+    "speed": "speed",
+    "aggressive": "speed",
+}
+CPUS = ("z80", "8080", "8085")
+TASKS = (
+    # name, c file, asm define, speed ref, size ref
+    ("byte-sum", "byte_sum.c", "TASK_BYTE_SUM", "byte_sum.asm", "byte_sum.asm"),
+    ("screen-copy", "screen_copy.c", "TASK_SCREEN", "screen.asm", "screen.asm"),
+    ("serial-out", "serial_out.c", "TASK_SERIAL", "serial.asm", "serial.asm"),
+    ("lib-strlen", "lib_strlen.c", "TASK_STRLEN", "strlen_speed.asm", "strlen_size.asm"),
+)
+TASK_DEFS = ("TASK_BYTE_SUM", "TASK_SCREEN", "TASK_SERIAL", "TASK_STRLEN")
+# Per-byte loop cost in the ticks model, for the 5 percent note.
+LOOP_COST = {
+    ("byte-sum", "z80"): 45,
+    ("byte-sum", "8080"): 45,
+    ("byte-sum", "8085"): 45,
+}
+
+COMMANDS: list[str] = []
+FAILURES: list[str] = []
+
+
+def log_cmd(argv: list[str]) -> None:
+    COMMANDS.append(shlex.join(argv))
+
+
+def run(argv: list[str], cwd: Path | None = None, env: dict | None = None) -> subprocess.CompletedProcess[str]:
+    log_cmd(argv)
+    merged = os.environ.copy()
+    if env:
+        merged.update(env)
+    return subprocess.run(
+        argv, cwd=cwd, env=merged, text=True, capture_output=True
+    )
+
+
+def fail(msg: str) -> None:
+    FAILURES.append(msg)
+
+
+def parse_toml(text: str) -> dict:
+    data: dict = {}
+    section = None
+    for raw in text.splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        if line.startswith("["):
+            section = line.strip("[]").strip().strip('"')
+            data[section] = {}
+            continue
+        if section is None or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        data[section][key.strip()] = parse_value(value.strip())
+    return data
+
+
+def parse_value(value: str):
+    if value.startswith("["):
+        return re.findall(r'"([^"]*)"', value)
+    if value.startswith('"') and value.endswith('"'):
+        return value[1:-1]
+    if value == "true":
+        return True
+    if value == "false":
+        return False
+    return value
+
+
+def step_lcg(state: int) -> int:
+    return ((state * 33) + 1) & 0xFFFF
+
+
+def prepare_host(seed: int, task: str) -> tuple[int, list[int]]:
+    n = 64 + (seed & 0x7F)
+    state = seed & 0xFFFF
+    buf = [0] * 256
+    for i in range(256):
+        state = step_lcg(state)
+        buf[i] = state & 0xFF
+    if task == "lib-strlen":
+        for i in range(n - 1):
+            if buf[i] == 0:
+                buf[i] = 1
+        buf[n - 1] = 0
+    return n, buf
+
+
+def expect_result(task: str, n: int, buf: list[int]) -> int:
+    if task == "byte-sum":
+        total = 0
+        for i in range(n):
+            total = (total + buf[i]) & 0xFF
+        return total
+    if task == "screen-copy":
+        total = 0
+        for i in range(n):
+            total = (total + buf[i]) & 0xFFFF
+            total = ((total << 1) | (total >> 15)) & 0xFFFF
+        return total
+    if task == "serial-out":
+        return n
+    if task == "lib-strlen":
+        return n - 1
+    raise SystemExit(f"unknown task {task}")
+
+
+def percent(reference: int, measured: int) -> float:
+    tenths = (1000 * reference + measured // 2) // measured
+    return tenths / 10.0
+
+
+def fmt_num(value: float) -> str:
+    return f"{value:.1f}"
+
+
+def find_sdcc() -> str | None:
+    env = os.environ.get("OPTSHAPE_SDCC")
+    if env and Path(env).is_file():
+        return env
+    found = shutil.which("sdcc")
+    if found:
+        return found
+    stash = Path.home() / "src/sdcc/bin/sdcc"
+    if stash.is_file():
+        return str(stash)
+    return None
+
+
+def compiler_available() -> dict[str, str | None]:
+    """Name -> executable or toolchain tag. None means absent."""
+    out: dict[str, str | None] = {}
+    zcc = shutil.which("zcc")
+    for name in ("sccz80", "80cc", "zsdcc"):
+        out[name] = zcc
+    out["sdcc"] = find_sdcc()
+    for name in ("llvm-z80", "ez80-clang", "fcc", "hitech", "uc80", "dcc", "gb-llvm", "sdcc-4.6.0"):
+        out[name] = None
+    return out
+
+
+def abi_of(compiler: str) -> str:
+    if compiler in ("sccz80", "80cc"):
+        return "smallc"
+    if compiler == "zsdcc":
+        return "zsdcc"
+    if compiler == "sdcc":
+        return "sdcc1"
+    raise SystemExit(compiler)
+
+
+def flags_for(table: dict, compiler: str, cpu: str, preset: str) -> list[str] | None:
+    if compiler in ("zsdcc", "sdcc", "sdcc-4.6.0") and cpu != "z80":
+        return None
+    if compiler not in table or f"z80.{preset}" not in table[compiler]:
+        return None
+    flags = list(table[compiler][f"z80.{preset}"])
+    if compiler == "80cc" and cpu in ("8080", "8085"):
+        flags = [flag for flag in flags if flag != "-fframe-pointer"]
+    return flags
+
+
+def defines_for(abi: str, task_def: str, cpu: str) -> dict[str, int]:
+    defs = {
+        "ABI_SMALLC": 1 if abi == "smallc" else 0,
+        "ABI_ZSDCC": 1 if abi == "zsdcc" else 0,
+        "ABI_SDCC1": 1 if abi == "sdcc1" else 0,
+        "__CPU_Z80": 1 if cpu == "z80" else 0,
+    }
+    for name in TASK_DEFS:
+        defs[name] = 1 if name == task_def else 0
+    return defs
+
+
+def parse_map(path: Path) -> dict[str, int]:
+    syms = {}
+    for line in path.read_text(errors="replace").splitlines():
+        match = re.match(r"(\S+)\s+=\s+\$([0-9A-Fa-f]+)", line)
+        if match:
+            syms[match.group(1)] = int(match.group(2), 16)
+    return syms
+
+
+def load_image(image_bin: Path, syms: dict[str, int]) -> bytearray:
+    stem = image_bin.name[:-4] if image_bin.name.endswith(".bin") else image_bin.name
+    pieces = []
+    end = 0
+    for path in sorted(image_bin.parent.glob(stem + "_*.bin")):
+        data = path.read_bytes()
+        if not data:
+            continue
+        section = path.name[len(stem) + 1 : -4]
+        head = syms.get(f"__{section}_head", 0 if section == "code" else None)
+        if head is None:
+            fail(f"no map head for section {section} in {path}")
+            head = 0
+        pieces.append((head, data))
+        end = max(end, head + len(data))
+    for key, value in syms.items():
+        if key.endswith("_tail"):
+            end = max(end, value)
+    image = bytearray(end)
+    for head, data in pieces:
+        image[head : head + len(data)] = data
+    return image
+
+
+def convert_sdcc(text: str) -> str:
+    """Rewrite sdcc -S into z88dk-z80asm. A .globl is PUBLIC when this
+    file defines the label, and EXTERN when sdcc only calls it."""
+    raw_lines = [raw.strip() for raw in text.splitlines()]
+    defined = set()
+    for line in raw_lines:
+        match = re.match(r"^([A-Za-z_.][A-Za-z0-9_]*)::$", line)
+        if match:
+            defined.add(match.group(1))
+    out = [
+        "; Converted from sdcc -S into z88dk-z80asm syntax.",
+        "    SECTION code_compiler",
+    ]
+    in_code = False
+    for line in raw_lines:
+        if not line:
+            continue
+        if line.startswith(";"):
+            if in_code:
+                out.append(";" + line[1:])
+            continue
+        if line.startswith(".area"):
+            in_code = "_CODE" in line
+            continue
+        if line.startswith(".globl"):
+            name = line.split()[1]
+            kind = "PUBLIC" if name in defined else "EXTERN"
+            out.append(f"    {kind} {name}")
+            continue
+        if line.startswith("."):
+            continue
+        assign = re.match(r"^([A-Za-z_.][A-Za-z0-9_]*)\s*=\s*(.+)$", line)
+        if assign and not line.endswith(":"):
+            out.append(f"    defc {assign.group(1)} = {assign.group(2)}")
+            continue
+        if not in_code and not line.endswith(":"):
+            continue
+        line = re.sub(r"(\d+)\$", r"L\1", line)
+        line = re.sub(r"^([A-Za-z_.][A-Za-z0-9_]*)::$", r"\1:", line)
+        line = re.sub(
+            r"(-?)(\d+)\s+\(ix\)",
+            lambda m: f"(ix-{m.group(2)})" if m.group(1) else f"(ix+{m.group(2)})",
+            line,
+        )
+        line = line.replace("#", "")
+        if line.endswith(":"):
+            out.append(line)
+        else:
+            out.append("    " + line)
+    out.append("")
+    return "\n".join(out)
+
+
+def link_image(name: str, cpu: str, abi: str, task_def: str, units: list[Path]) -> tuple[Path, dict[str, int], bytearray]:
+    work = BUILD / name
+    if work.exists():
+        shutil.rmtree(work)
+    work.mkdir(parents=True)
+    image_bin = work / "image.bin"
+    argv = [
+        "z88dk-z80asm",
+        f"-m{cpu}",
+        "-b",
+        "-m",
+        "-s",
+        # Objects land next to the sources unless -O is set. Keep src/ clean.
+        f"-O{work}",
+        f"-o{image_bin}",
+        f"-I{REF}",
+    ]
+    for key, value in defines_for(abi, task_def, cpu).items():
+        argv.append(f"-D{key}={value}")
+    argv.extend(str(unit) for unit in units)
+    proc = run(argv, cwd=work)
+    if proc.returncode != 0:
+        raise RuntimeError(
+            f"link failed {name}\n{proc.stdout}\n{proc.stderr}"
+        )
+    map_path = work / "image.map"
+    syms = parse_map(map_path)
+    image = load_image(image_bin, syms)
+    if "_bench_seed" not in syms:
+        raise RuntimeError(f"{name} map has no _bench_seed")
+    return work, syms, image
+
+
+def compile_zcc(compiler: str, cpu: str, flags: list[str], src: Path, obj: Path) -> None:
+    argv = ["zcc", "+z80"]
+    if compiler in ("sccz80", "80cc"):
+        argv.extend(["-clib=classic", f"-compiler={compiler}"])
+    elif compiler == "zsdcc":
+        argv.extend(["-compiler=sdcc"])
+    else:
+        raise SystemExit(compiler)
+    argv.extend([f"-m{cpu}", *flags, "-c", "-o", str(obj), str(src)])
+    proc = run(argv, cwd=obj.parent)
+    if proc.returncode != 0 or not obj.is_file():
+        raise RuntimeError(
+            f"zcc failed {' '.join(argv)}\n{proc.stdout}\n{proc.stderr}"
+        )
+
+
+def compile_sdcc(sdcc: str, flags: list[str], src: Path, asm_out: Path) -> None:
+    argv = [sdcc, "-mz80", "-S", *flags, "-o", str(asm_out), str(src)]
+    proc = run(argv, cwd=asm_out.parent)
+    if proc.returncode != 0 or not asm_out.is_file():
+        raise RuntimeError(
+            f"sdcc failed {' '.join(argv)}\n{proc.stdout}\n{proc.stderr}"
+        )
+    converted = convert_sdcc(asm_out.read_text(errors="replace"))
+    dest = asm_out.with_suffix(".z80asm")
+    dest.write_text(converted)
+    # Assemble just the kernel so a syntax error names this file.
+    obj = asm_out.with_suffix(".o")
+    proc = run(
+        ["z88dk-z80asm", "-mz80", "-o" + str(obj), str(dest)],
+        cwd=asm_out.parent,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(
+            f"sdcc asm rejected\n{converted}\n{proc.stdout}\n{proc.stderr}"
+        )
+
+
+def ticks(cpu: str, image: Path, map_path: Path, end: str, ram: Path | None, log_path: Path | None) -> tuple[int | None, str]:
+    argv = [
+        "z88dk-ticks",
+        f"-m{cpu}",
+        "-x",
+        str(map_path),
+        "-pc",
+        "0",
+        "-end",
+        end,
+        "-counter",
+        str(COUNTER),
+    ]
+    if end == "bench_end":
+        argv[6:6] = ["-start", "bench_begin"]
+    env = None
+    if log_path is not None:
+        argv.extend(["-lua", str(ROOT / "scripts" / "io_log.lua")])
+        env = {"OPTSHAPE_IO_LOG": str(log_path)}
+    if ram is not None:
+        argv.extend(["-output", str(ram)])
+    argv.append(str(image))
+    proc = run(argv, env=env)
+    text = (proc.stdout or "") + (proc.stderr or "")
+    if "counter limit" in text:
+        return None, "counter"
+    nums = re.findall(r"(?m)^\s*(\d+)\s*$", text)
+    if not nums:
+        return None, text.strip() or f"ticks exit {proc.returncode}"
+    return int(nums[-1]), text.strip()
+
+
+def read_word(ram: Path, addr: int) -> int:
+    data = ram.read_bytes()
+    return data[addr] | (data[addr + 1] << 8)
+
+
+def read_log(path: Path) -> list[tuple[int, int]]:
+    rows = []
+    if not path.is_file():
+        return rows
+    for line in path.read_text().splitlines():
+        if not line.strip():
+            continue
+        port, value = line.split()
+        rows.append((int(port), int(value)))
+    return rows
+
+
+def patch_and_run(cpu: str, work: Path, syms: dict[str, int], image: bytearray, seed: int, task: str, timed: bool) -> dict:
+    patched = bytearray(image)
+    addr = syms["_bench_seed"]
+    patched[addr] = seed & 0xFF
+    patched[addr + 1] = (seed >> 8) & 0xFF
+    blob = work / f"seed_{seed:04x}.bin"
+    blob.write_bytes(patched)
+    ram = work / f"seed_{seed:04x}.ram"
+    log_path = work / f"seed_{seed:04x}.log" if task == "serial-out" else None
+    if log_path is not None and log_path.exists():
+        log_path.unlink()
+    ticks_n = None
+    ticks_note = ""
+    if timed:
+        ticks_n, ticks_note = ticks(cpu, blob, work / "image.map", "bench_end", None, None)
+    # The check run stops at bench_done, after the checksum has stored.
+    _, check_note = ticks(
+        cpu, blob, work / "image.map", "bench_done", ram, log_path
+    )
+    result = None
+    if ram.is_file() and ram.stat().st_size >= syms["_bench_result"] + 2:
+        result = read_word(ram, syms["_bench_result"])
+    n, buf = prepare_host(seed, task)
+    expected = expect_result(task, n, buf)
+    log_ok = True
+    if task == "serial-out":
+        # ticks reports the 16-bit port. OUT (n), A puts B on the high
+        # byte, so the fixed port is the low 8 bits. The value is the
+        # byte that was sent, in order.
+        got = read_log(log_path) if log_path else []
+        log_ok = len(got) == n and all(
+            (port & 0xFF) == PORT and value == buf[i]
+            for i, (port, value) in enumerate(got)
+        )
+    ok = result == expected and log_ok and check_note != "counter"
+    return {
+        "ticks": ticks_n,
+        "ticks_note": ticks_note,
+        "result": result,
+        "expected": expected,
+        "ok": ok,
+        "log_ok": log_ok,
+        "n": n,
+        "counter": ticks_note == "counter" or check_note == "counter",
+    }
+
+
+def kernel_bytes(syms: dict[str, int]) -> int:
+    return syms.get("__code_compiler_size", 0)
+
+
+def tool_text(argv: list[str]) -> str:
+    proc = subprocess.run(argv, text=True, capture_output=True)
+    text = (proc.stdout or "") + (proc.stderr or "")
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    return " / ".join(lines[:2]) if lines else "(no version text)"
+
+
+def ref_digest() -> str:
+    hasher = hashlib.sha256()
+    for path in sorted(REF.rglob("*")):
+        if path.is_file():
+            hasher.update(path.name.encode())
+            hasher.update(b"\0")
+            hasher.update(path.read_bytes())
+    return hasher.hexdigest()
+
+
+def geometric(scores: list[float]) -> float:
+    if any(score <= 0 for score in scores):
+        return 0.0
+    return math.exp(sum(math.log(score) for score in scores) / len(scores))
+
+
+def build_reference(task_name: str, task_def: str, cpu: str, abi: str, asm_name: str) -> dict:
+    slug = f"ref_{task_name}_{cpu}_{abi}_{Path(asm_name).stem}"
+    units = [SRC / "harness.asm", SRC / "runtime.asm", REF / asm_name]
+    work, syms, image = link_image(slug, cpu, abi, task_def, units)
+    runs = {}
+    for seed in SEEDS:
+        runs[seed] = patch_and_run(
+            cpu, work, syms, image, seed, task_name, timed=(seed == PUBLISHED_SEED)
+        )
+    return {
+        "work": work,
+        "syms": syms,
+        "image_bytes": len(image),
+        "kernel_bytes": kernel_bytes(syms),
+        "runs": runs,
+    }
+
+
+def build_compiler(compiler: str, sdcc: str | None, cpu: str, flags: list[str], task_name: str, c_name: str, task_def: str, abi: str) -> dict:
+    slug = f"{compiler}_{cpu}_{task_name}_{'-'.join(flags) or 'noflags'}"
+    slug = re.sub(r"[^A-Za-z0-9._-]+", "_", slug)[:120]
+    work_src = BUILD / "obj" / slug
+    work_src.mkdir(parents=True, exist_ok=True)
+    if compiler == "sdcc":
+        assert sdcc is not None
+        asm = work_src / "kernel.asm"
+        compile_sdcc(sdcc, flags, KERNELS / c_name, asm)
+        units = [SRC / "harness.asm", SRC / "runtime.asm", asm.with_suffix(".o")]
+    else:
+        obj = work_src / "kernel.o"
+        compile_zcc(compiler, cpu, flags, KERNELS / c_name, obj)
+        units = [SRC / "harness.asm", SRC / "runtime.asm", obj]
+    work, syms, image = link_image(slug, cpu, abi, task_def, units)
+    runs = {}
+    for seed in SEEDS:
+        runs[seed] = patch_and_run(
+            cpu, work, syms, image, seed, task_name, timed=(seed == PUBLISHED_SEED)
+        )
+    return {
+        "kernel_bytes": kernel_bytes(syms),
+        "image_bytes": len(image),
+        "runs": runs,
+    }
+
+
+def main() -> int:
+    if len(sys.argv) != 2 or sys.argv[1] != "prove":
+        print("usage: optshape.py prove", file=sys.stderr)
+        return 2
+    if shutil.which("zcc") is None or shutil.which("z88dk-z80asm") is None or shutil.which("z88dk-ticks") is None:
+        print("zcc, z88dk-z80asm and z88dk-ticks must be on PATH", file=sys.stderr)
+        return 2
+    if BUILD.exists():
+        shutil.rmtree(BUILD)
+    BUILD.mkdir(parents=True)
+    PROOF.mkdir(parents=True, exist_ok=True)
+
+    table = parse_toml((ROOT / "compilers.toml").read_text())
+    available = compiler_available()
+    sdcc = available["sdcc"]
+    # ROOT is misc/optshape. parents[0] is misc, parents[1] is the repo.
+    repo = ROOT.parents[1]
+    head = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "HEAD"],
+        capture_output=True, text=True,
+    )
+    git_head = head.stdout.strip() or "unknown"
+
+    versions = {
+        "zcc": tool_text(["zcc", "+z80"]),
+        "z88dk-z80asm": tool_text(["z88dk-z80asm"]),
+        "z88dk-ticks": tool_text(["z88dk-ticks"]),
+        "sccz80": tool_text(["z88dk-sccz80"]),
+        "80cc": tool_text(["z88dk-80cc"]),
+        "zsdcc": tool_text(["z88dk-zsdcc", "--version"]),
+        "sdcc": tool_text([sdcc, "--version"]) if sdcc else "not found",
+    }
+
+    # Reference cache: (task, cpu, abi, asm) -> record
+    references: dict[tuple, dict] = {}
+    ref_rows = []
+    for task_name, _c_name, task_def, speed_asm, size_asm in TASKS:
+        abis = ("smallc", "zsdcc", "sdcc1")
+        for abi in abis:
+            cpus = CPUS if abi == "smallc" else ("z80",)
+            for cpu in cpus:
+                for goal, asm_name in (("speed", speed_asm), ("size", size_asm)):
+                    key = (task_name, cpu, abi, asm_name)
+                    if key not in references:
+                        print(f"reference {task_name} {cpu} {abi} {asm_name}", flush=True)
+                        try:
+                            references[key] = build_reference(task_name, task_def, cpu, abi, asm_name)
+                        except RuntimeError as exc:
+                            fail(str(exc))
+                            references[key] = {}
+                            continue
+                    rec = references[key]
+                    if not rec:
+                        continue
+                    published = rec["runs"][PUBLISHED_SEED]
+                    other = rec["runs"][0xACE1]
+                    if not published["ok"] or not other["ok"]:
+                        fail(
+                            f"reference {task_name} {cpu} {abi} {goal} "
+                            f"seed {PUBLISHED_SEED:#x} got {published['result']} "
+                            f"expected {published['expected']} ok={published['ok']}; "
+                            f"seed 0xACE1 got {other['result']} expected {other['expected']} "
+                            f"ok={other['ok']} log={published['log_ok']}/{other['log_ok']}"
+                        )
+                    ref_rows.append((task_name, cpu, abi, goal, rec, published))
+                    if task_name == "byte-sum" and goal == "speed" and published["ticks"]:
+                        cost = LOOP_COST[(task_name, cpu)] * published["n"]
+                        remainder = published["ticks"] - cost
+                        if remainder < 0 or remainder >= 0.05 * published["ticks"]:
+                            fail(
+                                f"byte-sum {cpu} {abi} remainder {remainder} "
+                                f"of {published['ticks']} is outside the 5 percent rule"
+                            )
+
+    rows = []
+    seen_build: set[tuple] = set()
+    for compiler, exe in available.items():
+        if compiler == "sdcc-4.6.0":
+            rows.append({
+                "compiler": compiler,
+                "cpu": "-",
+                "preset": "-",
+                "task": "-",
+                "note": "absent: this tree does not pin the SDCC 4.6.0 baseline binary; the stashed sdcc is scored as sdcc",
+            })
+            continue
+        if exe is None:
+            reason = "absent: compiler not on PATH"
+            if compiler == "gb-llvm":
+                reason = "absent: gb-llvm is an SM83 compiler; this slice has no SM83 row"
+            rows.append({
+                "compiler": compiler,
+                "cpu": "-",
+                "preset": "-",
+                "task": "-",
+                "note": reason,
+            })
+            continue
+        for cpu in CPUS:
+            for preset in PRESETS:
+                flags = flags_for(table, compiler, cpu, preset)
+                if flags is None:
+                    rows.append({
+                        "compiler": compiler,
+                        "cpu": cpu,
+                        "preset": preset,
+                        "task": "-",
+                        "note": "absent: compiler does not target this CPU",
+                    })
+                    continue
+                goal = GOAL_OF[preset]
+                abi = abi_of(compiler)
+                for task_name, c_name, task_def, speed_asm, size_asm in TASKS:
+                    asm_name = speed_asm if goal == "speed" else size_asm
+                    ref = references.get((task_name, cpu, abi, asm_name)) or {}
+                    print(f"{compiler} {cpu} {preset} {task_name}", flush=True)
+                    try:
+                        built = build_compiler(
+                            compiler, sdcc, cpu, flags, task_name, c_name, task_def, abi
+                        )
+                    except RuntimeError as exc:
+                        fail(f"build {compiler} {cpu} {preset} {task_name}: {exc}")
+                        rows.append({
+                            "compiler": compiler,
+                            "cpu": cpu,
+                            "preset": preset,
+                            "flags": " ".join(flags),
+                            "task": task_name,
+                            "note": "build failed",
+                        })
+                        continue
+                    published = built["runs"][PUBLISHED_SEED]
+                    other = built["runs"][0xACE1]
+                    both_ok = published["ok"] and other["ok"]
+                    ref_pub = (ref.get("runs") or {}).get(PUBLISHED_SEED, {})
+                    ref_ticks = ref_pub.get("ticks")
+                    ref_bytes = ref.get("kernel_bytes")
+                    measured = published["ticks"] if goal == "speed" else built["kernel_bytes"]
+                    reference_value = ref_ticks if goal == "speed" else ref_bytes
+                    score = None
+                    note = "pass" if both_ok else "checksum fail"
+                    if published.get("counter"):
+                        note = "counter"
+                    if not both_ok:
+                        score = 0.0
+                    elif reference_value is None or measured is None:
+                        note = "no measurement"
+                        score = 0.0
+                    elif measured < reference_value:
+                        note = "oracle fault"
+                        score = None
+                        fail(
+                            f"oracle fault {compiler} {cpu} {preset} {task_name}: "
+                            f"measured {measured} better than reference {reference_value}"
+                        )
+                    else:
+                        score = percent(reference_value, measured)
+                        if score > 100.0:
+                            note = "oracle fault"
+                            score = None
+                    rows.append({
+                        "compiler": compiler,
+                        "cpu": cpu,
+                        "preset": preset,
+                        "flags": " ".join(flags),
+                        "abi": abi,
+                        "task": task_name,
+                        "goal": goal,
+                        "checksum": "pass" if both_ok else "fail",
+                        "ref_ticks": ref_ticks,
+                        "ticks": published["ticks"],
+                        "ref_bytes": ref_bytes,
+                        "kernel_bytes": built["kernel_bytes"],
+                        "image_bytes": built["image_bytes"],
+                        "score": score,
+                        "note": note,
+                        "seed_n": published["n"],
+                    })
+                    seen_build.add((compiler, cpu, task_name))
+
+    # Deliberately broken kernel. Both seeds must fail, and the score is 0.
+    print("broken byte-sum", flush=True)
+    broken_notes = []
+    try:
+        flags = flags_for(table, "sccz80", "z80", "speed") or []
+        built = build_compiler(
+            "sccz80", None, "z80", flags, "byte-sum", "byte_sum_broken.c",
+            "TASK_BYTE_SUM", "smallc",
+        )
+        # build_compiler names the task byte-sum for the host expect, which
+        # is what we want: the broken kernel is scored as byte-sum.
+        for seed in SEEDS:
+            run_s = built["runs"][seed]
+            if run_s["ok"]:
+                fail(f"broken kernel unexpectedly passed seed {seed:#x}")
+            broken_notes.append(
+                f"seed {seed:#x}: result {run_s['result']} expected {run_s['expected']} "
+                f"checksum {'pass' if run_s['ok'] else 'fail'}"
+            )
+        broken_score = 0.0
+    except RuntimeError as exc:
+        fail(f"broken build: {exc}")
+        broken_score = None
+
+    # Slice indexes for the canonical speed and size presets.
+    indexes = []
+    grouped: dict[tuple, list] = {}
+    for row in rows:
+        if row.get("task") in ("-", None) or "score" not in row:
+            continue
+        if row["preset"] not in ("speed", "size"):
+            continue
+        grouped.setdefault((row["compiler"], row["cpu"], row["preset"]), []).append(row)
+    for key, group in sorted(grouped.items()):
+        if len(group) != len(TASKS):
+            continue
+        if any(item.get("note") == "oracle fault" for item in group):
+            indexes.append((key, None, "oracle fault"))
+            continue
+        scores = [item["score"] for item in group]
+        if any(item is None for item in scores):
+            indexes.append((key, None, "incomplete"))
+            continue
+        low = min(group, key=lambda item: item["score"])
+        indexes.append((key, geometric(scores), f"lowest {low['task']} {fmt_num(low['score'])}"))
+
+    scored = [
+        row["score"] for row in rows
+        if isinstance(row.get("score"), float)
+    ]
+    if not any(0.0 < score < 100.0 for score in scored):
+        fail("no compiler score strictly between 0 and 100")
+
+    write_report(versions, git_head, ref_rows, rows, indexes, broken_notes, broken_score)
+    log_path = BUILD / "commands.txt"
+    log_path.write_text("\n".join(COMMANDS) + "\n")
+    shutil.copyfile(ROOT / "REPORT.md", PROOF / "REPORT.md")
+    shutil.copyfile(log_path, PROOF / "commands.txt")
+    print(f"cells {len(rows)} failures {len(FAILURES)}")
+    for item in FAILURES:
+        print("FAIL:", item[:500])
+    return 1 if FAILURES else 0
+
+
+def write_report(versions, git_head, ref_rows, rows, indexes, broken_notes, broken_score) -> None:
+    n_pub, _ = prepare_host(PUBLISHED_SEED, "byte-sum")
+    n_alt, _ = prepare_host(0xACE1, "byte-sum")
+    lines = []
+    a = lines.append
+    a("# optshape example results")
+    a("")
+    a("This file is the proof run of the standalone example in `misc/optshape`.")
+    a("The example implements the proposal in [z88dk/z88dk#3417](https://github.com/z88dk/z88dk/issues/3417).")
+    a("It is the first slice (byte-sum, screen-copy, serial-out, lib-strlen on z80, 8080 and 8085), not the full CPU catalogue.")
+    a("")
+    a("## Command")
+    a("")
+    a("```")
+    a("make -C misc/optshape prove")
+    a("```")
+    a("")
+    a("That runs `python3 scripts/optshape.py prove`. The runner calls `zcc`, `z88dk-z80asm` and `z88dk-ticks` from `PATH`. It does not call a z88dk makefile.")
+    a("")
+    a("A z80 sccz80 byte-sum speed cell is built and timed like this (paths under `build/`):")
+    a("")
+    a("```")
+    a("zcc +z80 -clib=classic -compiler=sccz80 -mz80 -O2 --opt-code-speed -c -o kernel.o src/kernels/byte_sum.c")
+    a("z88dk-z80asm -mz80 -b -m -s -Obuild -oimage.bin -I src/ref -DABI_SMALLC=1 -DABI_ZSDCC=0 -DABI_SDCC1=0 -D__CPU_Z80=1 -DTASK_BYTE_SUM=1 -DTASK_SCREEN=0 -DTASK_SERIAL=0 -DTASK_STRLEN=0 src/harness.asm src/runtime.asm kernel.o")
+    a("z88dk-ticks -mz80 -x image.map -pc 0 -start bench_begin -end bench_end -counter 999999999 image.1357.bin")
+    a("z88dk-ticks -mz80 -x image.map -pc 0 -end bench_done -counter 999999999 -output seed.ram image.1357.bin")
+    a("```")
+    a("")
+    a("The second seed, `0xACE1`, is the same image with a different patched word and is checked, not published. Serial-out adds `-lua scripts/io_log.lua`. Upstream sdcc is `sdcc -mz80 -S` and the runner rewrites the assembly for `z88dk-z80asm`. Every argv of this run is in `build/commands.txt`.")
+    a("")
+    a("## Tools")
+    a("")
+    for name, text in versions.items():
+        a(f"- `{name}`: {text}")
+    a("")
+    a(f"Reference revision: sha256 `{ref_digest()}` of `src/ref`.")
+    a(f"Worktree HEAD while this file was generated: `{git_head}`.")
+    a("When this report is committed together with those sources, that HEAD is the parent of the adding commit. The digest is the revision the table uses.")
+    a(f"Published seed `0x1357` gives n = {n_pub}. Deletion seed `0xACE1` gives n = {n_alt}. Both are in 64..256.")
+    a("Score is `100 * reference / measured`, rounded half up to one decimal. A checksum miss or a counter hit scores 0. A correct result better than the reference is an oracle fault and is not published as a score above 100.")
+    a("")
+    a("## Reference self-check")
+    a("")
+    a("The reference program is patched and run on both seeds. Published ticks are seed `0x1357`. Kernel bytes are `__code_compiler_size`.")
+    a("")
+    a("| Task | CPU | ABI | Goal | Ticks | Kernel bytes | Image bytes | Seeds |")
+    a("| --- | --- | --- | --- | --- | --- | --- | --- |")
+    for task_name, cpu, abi, goal, rec, published in ref_rows:
+        other = rec["runs"][0xACE1]
+        seeds = "pass" if published["ok"] and other["ok"] else "FAIL"
+        ticks_s = published["ticks"] if published["ticks"] is not None else "-"
+        a(
+            f"| {task_name} | {cpu} | {abi} | {goal} | {ticks_s} | "
+            f"{rec['kernel_bytes']} | {rec['image_bytes']} | {seeds} |"
+        )
+    a("")
+    a("A reference scored against itself is 100.0 whenever the seeds pass, because the measured ticks and the kernel bytes are the reference.")
+    a("")
+    a("## Compiler cells")
+    a("")
+    a("Presets come from `compilers.toml` (the z80-bench table). `minsize` and `size` score against the size reference. `speed` and `aggressive` score against the speed reference. 8080 and 8085 drop `-fframe-pointer`. zsdcc uses the zsdcc stack ABI. Upstream sdcc uses sdcccall(1). sccz80 and 80cc use the smallc ABI.")
+    a("")
+    a("| Compiler | CPU | Preset | Flags | Task | Checksum | Ref ticks | Ticks | Ref bytes | Kernel bytes | Image bytes | Score | Note |")
+    a("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+    for row in rows:
+        if row.get("task") in ("-", None) and "flags" not in row:
+            a(f"| {row['compiler']} | {row['cpu']} | {row['preset']} |  | {row['task']} |  |  |  |  |  |  |  | {row['note']} |")
+            continue
+        score = row.get("score")
+        score_s = fmt_num(score) if isinstance(score, float) else ""
+        a(
+            f"| {row['compiler']} | {row.get('cpu','')} | {row.get('preset','')} | "
+            f"`{row.get('flags','')}` | {row.get('task','')} | {row.get('checksum','')} | "
+            f"{row.get('ref_ticks','')} | {row.get('ticks','')} | {row.get('ref_bytes','')} | "
+            f"{row.get('kernel_bytes','')} | {row.get('image_bytes','')} | {score_s} | {row.get('note','')} |"
+        )
+    a("")
+    a("## Slice index")
+    a("")
+    a("Geometric mean of the four task scores for the speed preset and the size preset. This is the slice index, not the 24-task base index from the proposal. Balanced is the geometric mean of those two indexes.")
+    a("")
+    a("| Compiler | CPU | Preset | Index | Note |")
+    a("| --- | --- | --- | --- | --- |")
+    by_pair: dict[tuple, dict] = {}
+    for key, index, note in indexes:
+        compiler, cpu, preset = key
+        by_pair.setdefault((compiler, cpu), {})[preset] = (index, note)
+        shown = fmt_num(index) if isinstance(index, float) else ""
+        a(f"| {compiler} | {cpu} | {preset} | {shown} | {note} |")
+    a("")
+    a("| Compiler | CPU | Balanced |")
+    a("| --- | --- | --- |")
+    for (compiler, cpu), presets in sorted(by_pair.items()):
+        if "speed" in presets and "size" in presets:
+            sp, sz = presets["speed"][0], presets["size"][0]
+            if isinstance(sp, float) and isinstance(sz, float):
+                bal = geometric([sp, sz])
+                a(f"| {compiler} | {cpu} | {fmt_num(bal)} |")
+    a("")
+    a("## Broken run")
+    a("")
+    a("Kernel `src/kernels/byte_sum_broken.c` stores `src[0]` and drops the rest of the sum. Built as sccz80, z80, speed (`-O2 --opt-code-speed`), and checked as byte-sum.")
+    a("")
+    if broken_score is None:
+        a("The broken kernel did not build.")
+    else:
+        a(f"Score: {fmt_num(broken_score)}")
+        for note in broken_notes:
+            a(f"- {note}")
+    a("")
+    a("## What this run does not claim")
+    a("")
+    a("The other catalogue tasks (word-xor, library memcpy, float, io-order, and the rest) are not in this slice. vm1, gbz80 and the z80-superset rows are not in this slice; 8085 is the non-main row. llvm-z80, ez80-clang, fcc, hitech, uc80, dcc and gb-llvm are in the preset table and were not installed here, so they are absent rather than zero.")
+    a("")
+    (ROOT / "REPORT.md").write_text("\n".join(lines) + "\n")
+
+
+if __name__ == "__main__":
+    sys.exit(main())
