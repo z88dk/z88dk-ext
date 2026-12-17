@@ -39,7 +39,7 @@ GOAL_OF = {
     "aggressive": "speed",
 }
 CPUS = ("z80", "8080", "8085")
-TASKS = (
+BASE_TASKS = (
     # name, c file, asm define, speed ref, size ref
     ("byte-sum", "byte_sum.c", "TASK_BYTE_SUM", "byte_sum.asm", "byte_sum.asm"),
     ("screen-copy", "screen_copy.c", "TASK_SCREEN", "screen.asm", "screen.asm"),
@@ -49,6 +49,13 @@ TASKS = (
     ("huffman", "huffman.c", "TASK_HUFFMAN", "huffman.asm", "huffman.asm"),
     ("rle", "rle.c", "TASK_RLE", "rle.asm", "rle.asm"),
 )
+FLOAT_TASKS = (
+    ("fadd", "fadd.c", "TASK_FADD", "fadd.asm", "fadd.asm"),
+    ("fdiv", "fdiv.c", "TASK_FDIV", "fdiv.asm", "fdiv.asm"),
+)
+TASKS = BASE_TASKS + FLOAT_TASKS
+BASE_NAMES = {item[0] for item in BASE_TASKS}
+FLOAT_NAMES = {item[0] for item in FLOAT_TASKS}
 TASK_DEFS = (
     "TASK_BYTE_SUM",
     "TASK_SCREEN",
@@ -57,6 +64,8 @@ TASK_DEFS = (
     "TASK_ISORT",
     "TASK_HUFFMAN",
     "TASK_RLE",
+    "TASK_FADD",
+    "TASK_FDIV",
 )
 # Effective per-byte cost of the SPEED reference loop, in the ticks model,
 # for the 5 percent entry note. The accepted byte-sum loop is the single
@@ -92,6 +101,8 @@ LOOP_COST = {
     ("rle", "8085"): 114.0,
 }
 # Compute tasks whose speed reference must keep entry/exit under 5 percent.
+# fadd and fdiv run 32 library calls, not n byte steps, so the n-based
+# remainder does not describe them.
 COMPUTE_TASKS = ("byte-sum", "isort", "huffman", "rle")
 # 16-node tree in the Coleco node format. None keeps the LCG byte (a symbol).
 HUFF_TREE = (
@@ -177,6 +188,141 @@ def fold_bytes(data: list[int]) -> int:
         total = (total + value) & 0xFFFF
         total = ((total << 1) | (total >> 15)) & 0xFFFF
     return total
+
+
+def f32_bits(data: list[int]) -> int:
+    return data[0] | (data[1] << 8) | (data[2] << 16) | (data[3] << 24)
+
+
+def f32_bytes(bits: int) -> list[int]:
+    return [bits & 0xFF, (bits >> 8) & 0xFF, (bits >> 16) & 0xFF, (bits >> 24) & 0xFF]
+
+
+def f32_decode(bits: int) -> tuple[int, int, int]:
+    return (bits >> 31) & 1, (bits >> 23) & 0xFF, bits & 0x7FFFFF
+
+
+def f32_pack(sign: int, exp: int, man: int) -> int:
+    return ((sign & 1) << 31) | ((exp & 0xFF) << 23) | (man & 0x7FFFFF)
+
+
+def encode_f32(buf: list[int]) -> list[int]:
+    """Positive binary32, exponent 127. Mantissa bytes stay the LCG fill."""
+    out = buf[:]
+    for index in range(64):
+        offset = index * 4
+        out[offset + 2] = (out[offset + 2] & 0x7F) | 0x80
+        out[offset + 3] = 0x3F
+    return out
+
+
+def f32_add(left: int, right: int) -> int:
+    """math32 jam-sticky add. Checked against the z80, 8080 and 8085 products."""
+    sign_l, exp_l, man_l = f32_decode(left)
+    sign_r, exp_r, man_r = f32_decode(right)
+    if exp_l == 0:
+        return right if exp_r else f32_pack(sign_l, 0, 0)
+    if exp_r == 0:
+        return left
+    if exp_l == 255 or exp_r == 255:
+        return 0x7FC00000
+    man_l |= 0x800000
+    man_r |= 0x800000
+    if exp_l < exp_r:
+        sign_l, exp_l, man_l, sign_r, exp_r, man_r = (
+            sign_r, exp_r, man_r, sign_l, exp_l, man_l,
+        )
+    shift = exp_l - exp_r
+    lost = 0
+    if shift >= 24:
+        lost = 1 if man_r else 0
+        man_r = 0
+    elif shift:
+        lost = 1 if (man_r & ((1 << shift) - 1)) else 0
+        man_r >>= shift
+    if lost:
+        man_r |= 1
+    if sign_l == sign_r:
+        total = man_l + man_r
+        sign = sign_l
+    elif man_l >= man_r:
+        total = man_l - man_r
+        sign = sign_l
+    else:
+        total = man_r - man_l
+        sign = sign_r
+    if total == 0:
+        return f32_pack(0, 0, 0)
+    if total & 0x1000000:
+        lost_bit = total & 1
+        total >>= 1
+        exp_l += 1
+        if lost_bit:
+            total |= 1
+    else:
+        while total and not (total & 0x800000):
+            total <<= 1
+            exp_l -= 1
+            if exp_l <= 0:
+                return f32_pack(sign, 0, 0)
+    if exp_l >= 255:
+        return f32_pack(sign, 255, 0)
+    if exp_l <= 0:
+        return f32_pack(sign, 0, 0)
+    return f32_pack(sign, exp_l, total & 0x7FFFFF)
+
+
+def f32_div(left: int, right: int) -> int:
+    """binary32 division, round ties to even. Matches math32 on the encoded page."""
+    sign_l, exp_l, man_l = f32_decode(left)
+    sign_r, exp_r, man_r = f32_decode(right)
+    sign = sign_l ^ sign_r
+    if exp_r == 0:
+        return f32_pack(sign, 255, 0)
+    if exp_l == 0:
+        return f32_pack(sign, 0, 0)
+    if exp_l == 255 or exp_r == 255:
+        return 0x7FC00000
+    man_l |= 0x800000
+    man_r |= 0x800000
+    exp = exp_l - exp_r + 127
+    numer = man_l << 32
+    quot = numer // man_r
+    rem = numer % man_r
+    while quot and not (quot & (1 << 32)):
+        quot <<= 1
+        rem <<= 1
+        if rem >= man_r:
+            quot |= 1
+            rem -= man_r
+        exp -= 1
+    while quot & (1 << 33):
+        rem = (rem >> 1) | ((quot & 1) << 60)
+        quot >>= 1
+        exp += 1
+    guard_shift = 8
+    mant = (quot >> (guard_shift + 1)) & 0x7FFFFF
+    guard = (quot >> guard_shift) & 1
+    sticky = 1 if (quot & ((1 << guard_shift) - 1)) or rem else 0
+    if guard and (sticky or (mant & 1)):
+        mant += 1
+        if mant == 0x800000:
+            mant = 0
+            exp += 1
+    if exp >= 255:
+        return f32_pack(sign, 255, 0)
+    if exp <= 0:
+        return f32_pack(sign, 0, 0)
+    return f32_pack(sign, exp, mant)
+
+
+def float_output(buf: list[int], op) -> list[int]:
+    out: list[int] = []
+    for index in range(32):
+        left = f32_bits(buf[index * 4 : index * 4 + 4])
+        right = f32_bits(buf[128 + index * 4 : 132 + index * 4])
+        out.extend(f32_bytes(op(left, right)))
+    return out
 
 
 def patch_huffman(buf: list[int]) -> None:
@@ -346,6 +492,8 @@ def prepare_host(seed: int, task: str) -> tuple[int, list[int]]:
         patch_huffman(buf)
     elif task == "rle":
         buf, _used = encode_rle(buf, n)
+    elif task in FLOAT_NAMES:
+        buf = encode_f32(buf)
     return n, buf
 
 
@@ -369,6 +517,10 @@ def expect_result(task: str, n: int, buf: list[int]) -> int:
         return n
     if task == "lib-strlen":
         return n - 1
+    if task == "fadd":
+        return fold_bytes(float_output(buf, f32_add))
+    if task == "fdiv":
+        return fold_bytes(float_output(buf, f32_div))
     raise SystemExit(f"unknown task {task}")
 
 
@@ -455,6 +607,23 @@ def task_self_test() -> None:
             flipped[i * 4] ^= 0xFF
         if fold_bytes(isort_output(flipped, n)) == fold_bytes(order):
             raise SystemExit("self-test isort ignored the Y bytes")
+        for task, op in (("fadd", f32_add), ("fdiv", f32_div)):
+            _n, page = prepare_host(seed, task)
+            out = float_output(page, op)
+            if len(out) != 128:
+                raise SystemExit(f"self-test {task} width")
+            base = fold_bytes(out)
+            for index in range(256):
+                trial = page[:]
+                trial[index] ^= 0xFF
+                if fold_bytes(float_output(trial, op)) == base:
+                    raise SystemExit(f"self-test {task} byte {index} is dead")
+            for index in range(32):
+                divisor = f32_bits(page[128 + index * 4 : 132 + index * 4])
+                if ((divisor >> 23) & 0xFF) == 0:
+                    raise SystemExit(f"self-test {task} divisor {index} is zero")
+    if has_math32("no-such-cpu"):
+        raise SystemExit("self-test: an unknown CPU looked like it had math32")
 
 
 def percent(reference: int, measured: int) -> float:
@@ -467,6 +636,33 @@ def percent(reference: int, measured: int) -> float:
 
 def fmt_num(value: float) -> str:
     return f"{value:.1f}"
+
+
+def z88dk_root() -> Path | None:
+    zcc = shutil.which("zcc")
+    if not zcc:
+        return None
+    return Path(zcc).resolve().parents[1]
+
+
+def has_math32(cpu: str) -> bool:
+    """True when libsrc ships a math32 product list for this CPU."""
+    root = z88dk_root()
+    if root is None:
+        return False
+    listed = root / "libsrc" / "math" / "float" / "math32" / f"newlibfiles_{cpu}.lst"
+    return listed.is_file()
+
+
+def math32_link_args(cpu: str) -> list[str]:
+    root = z88dk_root()
+    if root is None:
+        raise RuntimeError("zcc is not on PATH, so math32 cannot be linked")
+    name = "math32" if cpu == "z80" else f"math32_{cpu}"
+    lib = root / "lib" / "clibs" / f"{name}.lib"
+    if not lib.is_file():
+        raise RuntimeError(f"math32 product list exists but {lib} does not")
+    return [f"-L{lib.parent}", f"-l{name}"]
 
 
 def find_sdcc() -> str | None:
@@ -659,7 +855,7 @@ def convert_sdcc(text: str) -> str:
     return "\n".join(out)
 
 
-def link_image(name: str, cpu: str, abi: str, task_def: str, units: list[Path], goal: str = "size") -> tuple[Path, dict[str, int], bytearray]:
+def link_image(name: str, cpu: str, abi: str, task_def: str, units: list[Path], goal: str = "size", math32: bool = False) -> tuple[Path, dict[str, int], bytearray]:
     work = BUILD / name
     if work.exists():
         shutil.rmtree(work)
@@ -678,6 +874,8 @@ def link_image(name: str, cpu: str, abi: str, task_def: str, units: list[Path], 
     ]
     for key, value in defines_for(abi, task_def, cpu, goal).items():
         argv.append(f"-D{key}={value}")
+    if math32:
+        argv.extend(math32_link_args(cpu))
     argv.extend(str(unit) for unit in units)
     proc = run(argv, cwd=work)
     if proc.returncode != 0:
@@ -692,7 +890,7 @@ def link_image(name: str, cpu: str, abi: str, task_def: str, units: list[Path], 
     return work, syms, image
 
 
-def compile_zcc(compiler: str, cpu: str, flags: list[str], src: Path, obj: Path) -> None:
+def compile_zcc(compiler: str, cpu: str, flags: list[str], src: Path, obj: Path, math32: bool = False) -> None:
     argv = ["zcc", "+z80"]
     if compiler in ("sccz80", "80cc"):
         argv.extend(["-clib=classic", f"-compiler={compiler}"])
@@ -700,7 +898,11 @@ def compile_zcc(compiler: str, cpu: str, flags: list[str], src: Path, obj: Path)
         argv.extend(["-compiler=sdcc"])
     else:
         raise SystemExit(compiler)
-    argv.extend([f"-m{cpu}", *flags, "-c", "-o", str(obj), str(src)])
+    argv.extend([f"-m{cpu}", *flags])
+    # compilers.toml is not retuned. Float tasks ask zcc for math32 here.
+    if math32:
+        argv.append("--math32")
+    argv.extend(["-c", "-o", str(obj), str(src)])
     proc = run(argv, cwd=obj.parent)
     if proc.returncode != 0 or not obj.is_file():
         raise RuntimeError(
@@ -854,10 +1056,31 @@ def geometric(scores: list[float]) -> float:
     return math.exp(sum(math.log(score) for score in scores) / len(scores))
 
 
+def math32_symbol(task_name: str) -> str | None:
+    if task_name == "fadd":
+        return "m32_fsadd_callee"
+    if task_name == "fdiv":
+        return "m32_fsdiv_callee"
+    return None
+
+
+def check_float_map(task_name: str, syms: dict[str, int], where: str) -> None:
+    symbol = math32_symbol(task_name)
+    if symbol is None:
+        return
+    if symbol not in syms:
+        fail(f"{where} map has no {symbol}")
+    if "_printf" in syms or "printf" in syms:
+        fail(f"{where} map references printf")
+
+
 def build_reference(task_name: str, task_def: str, cpu: str, abi: str, asm_name: str, goal: str) -> dict:
     slug = f"ref_{task_name}_{cpu}_{abi}_{Path(asm_name).stem}_{goal}"
     units = [SRC / "harness.asm", SRC / "runtime.asm", REF / asm_name]
-    work, syms, image = link_image(slug, cpu, abi, task_def, units, goal)
+    work, syms, image = link_image(
+        slug, cpu, abi, task_def, units, goal, math32=task_name in FLOAT_NAMES
+    )
+    check_float_map(task_name, syms, f"reference {task_name} {cpu} {abi} {goal}")
     runs = {}
     for seed in SEEDS:
         runs[seed] = patch_and_run(
@@ -879,6 +1102,7 @@ def build_compiler(compiler: str, sdcc: str | None, cpu: str, flags: list[str], 
     slug = re.sub(r"[^A-Za-z0-9._-]+", "_", slug)[:120]
     work_src = BUILD / "obj" / slug
     work_src.mkdir(parents=True, exist_ok=True)
+    math32 = task_name in FLOAT_NAMES
     if compiler == "sdcc":
         assert sdcc is not None
         asm = work_src / "kernel.asm"
@@ -886,9 +1110,10 @@ def build_compiler(compiler: str, sdcc: str | None, cpu: str, flags: list[str], 
         units = [SRC / "harness.asm", SRC / "runtime.asm", asm.with_suffix(".o")]
     else:
         obj = work_src / "kernel.o"
-        compile_zcc(compiler, cpu, flags, KERNELS / c_name, obj)
+        compile_zcc(compiler, cpu, flags, KERNELS / c_name, obj, math32=math32)
         units = [SRC / "harness.asm", SRC / "runtime.asm", obj]
-    work, syms, image = link_image(slug, cpu, abi, task_def, units)
+    work, syms, image = link_image(slug, cpu, abi, task_def, units, math32=math32)
+    check_float_map(task_name, syms, f"{compiler} {cpu} {task_name}")
     runs = {}
     for seed in SEEDS:
         runs[seed] = patch_and_run(
@@ -943,6 +1168,8 @@ def main() -> int:
         for abi in abis:
             cpus = CPUS if abi == "smallc" else ("z80",)
             for cpu in cpus:
+                if task_name in FLOAT_NAMES and not has_math32(cpu):
+                    continue
                 for goal, asm_name in (("speed", speed_asm), ("size", size_asm)):
                     key = (task_name, cpu, abi, asm_name, goal)
                     if key not in references:
@@ -1015,6 +1242,16 @@ def main() -> int:
                 goal = GOAL_OF[preset]
                 abi = abi_of(compiler)
                 for task_name, c_name, task_def, speed_asm, size_asm in TASKS:
+                    if task_name in FLOAT_NAMES and not has_math32(cpu):
+                        rows.append({
+                            "compiler": compiler,
+                            "cpu": cpu,
+                            "preset": preset,
+                            "flags": " ".join(flags),
+                            "task": task_name,
+                            "note": "no float",
+                        })
+                        continue
                     asm_name = speed_asm if goal == "speed" else size_asm
                     ref = references.get((task_name, cpu, abi, asm_name, goal)) or {}
                     print(f"{compiler} {cpu} {preset} {task_name}", flush=True)
@@ -1112,18 +1349,26 @@ def main() -> int:
         if row["preset"] not in ("speed", "size"):
             continue
         grouped.setdefault((row["compiler"], row["cpu"], row["preset"]), []).append(row)
+    float_indexes = []
     for key, group in sorted(grouped.items()):
-        if len(group) != len(TASKS):
-            continue
-        if any(item.get("note") == "oracle fault" for item in group):
-            indexes.append((key, None, "oracle fault"))
-            continue
-        scores = [item["score"] for item in group]
-        if any(item is None for item in scores):
-            indexes.append((key, None, "incomplete"))
-            continue
-        low = min(group, key=lambda item: item["score"])
-        indexes.append((key, geometric(scores), f"lowest {low['task']} {fmt_num(low['score'])}"))
+        base = [item for item in group if item["task"] in BASE_NAMES]
+        floated = [item for item in group if item["task"] in FLOAT_NAMES]
+        if len(base) == len(BASE_TASKS):
+            if any(item.get("note") == "oracle fault" for item in base):
+                indexes.append((key, None, "oracle fault"))
+            elif any(item["score"] is None for item in base):
+                indexes.append((key, None, "incomplete"))
+            else:
+                low = min(base, key=lambda item: item["score"])
+                indexes.append((key, geometric([item["score"] for item in base]), f"lowest {low['task']} {fmt_num(low['score'])}"))
+        if len(floated) == len(FLOAT_TASKS):
+            if any(item.get("note") == "oracle fault" for item in floated):
+                float_indexes.append((key, None, "oracle fault"))
+            elif any(item["score"] is None for item in floated):
+                float_indexes.append((key, None, "incomplete"))
+            else:
+                low = min(floated, key=lambda item: item["score"])
+                float_indexes.append((key, geometric([item["score"] for item in floated]), f"lowest {low['task']} {fmt_num(low['score'])}"))
 
     scored = [
         row["score"] for row in rows
@@ -1132,23 +1377,24 @@ def main() -> int:
     if not any(0.0 < score < 100.0 for score in scored):
         fail("no compiler score strictly between 0 and 100")
 
-    write_report(versions, git_head, ref_rows, rows, indexes, broken_notes, broken_score)
+    write_report(versions, git_head, ref_rows, rows, indexes, float_indexes, broken_notes, broken_score)
     log_path = BUILD / "commands.txt"
     log_path.write_text("\n".join(COMMANDS) + "\n")
     shutil.copyfile(ROOT / "REPORT.md", PROOF / "REPORT.md")
     shutil.copyfile(log_path, PROOF / "commands.txt")
     absent = sum(1 for row in rows if row.get("task") in ("-", None))
-    measured_cells = len(rows) - absent
+    no_float = sum(1 for row in rows if row.get("note") == "no float")
+    measured_cells = len(rows) - absent - no_float
     print(
         f"cells {measured_cells} measured, {absent} absent, "
-        f"{len(rows)} rows, failures {len(FAILURES)}"
+        f"{no_float} no float, {len(rows)} rows, failures {len(FAILURES)}"
     )
     for item in FAILURES:
         print("FAIL:", item[:500])
     return 1 if FAILURES else 0
 
 
-def write_report(versions, git_head, ref_rows, rows, indexes, broken_notes, broken_score) -> None:
+def write_report(versions, git_head, ref_rows, rows, indexes, float_indexes, broken_notes, broken_score) -> None:
     n_pub, _ = prepare_host(PUBLISHED_SEED, "byte-sum")
     n_alt, _ = prepare_host(0xACE1, "byte-sum")
     lines = []
@@ -1157,7 +1403,7 @@ def write_report(versions, git_head, ref_rows, rows, indexes, broken_notes, brok
     a("")
     a("This file is the proof run of the standalone example in `misc/optshape`.")
     a("The example implements the proposal in [z88dk/z88dk#3417](https://github.com/z88dk/z88dk/issues/3417).")
-    a("It is the first slice (byte-sum, screen-copy, serial-out, lib-strlen, isort, huffman and rle on z80, 8080 and 8085), not the full CPU catalogue.")
+    a("The base slice is byte-sum, screen-copy, serial-out, lib-strlen, isort, huffman and rle on z80, 8080 and 8085. fadd and fdiv are scored beside that index where a math32 product exists. This is not the full CPU catalogue.")
     a("")
     a("## Command")
     a("")
@@ -1171,12 +1417,12 @@ def write_report(versions, git_head, ref_rows, rows, indexes, broken_notes, brok
     a("")
     a("```")
     a("zcc +z80 -clib=classic -compiler=sccz80 -mz80 -O2 --opt-code-speed -c -o kernel.o src/kernels/byte_sum.c")
-    a("z88dk-z80asm -mz80 -b -m -s -Obuild -oimage.bin -I src/ref -DABI_SMALLC=1 -DABI_ZSDCC=0 -DABI_SDCC1=0 -D__CPU_Z80=1 -DOPT_SPEED=1 -DTASK_BYTE_SUM=1 -DTASK_SCREEN=0 -DTASK_SERIAL=0 -DTASK_STRLEN=0 -DTASK_ISORT=0 -DTASK_HUFFMAN=0 -DTASK_RLE=0 src/harness.asm src/runtime.asm kernel.o")
+    a("z88dk-z80asm -mz80 -b -m -s -Obuild -oimage.bin -I src/ref -DABI_SMALLC=1 -DABI_ZSDCC=0 -DABI_SDCC1=0 -D__CPU_Z80=1 -DOPT_SPEED=1 -DTASK_BYTE_SUM=1 -DTASK_SCREEN=0 -DTASK_SERIAL=0 -DTASK_STRLEN=0 -DTASK_ISORT=0 -DTASK_HUFFMAN=0 -DTASK_RLE=0 -DTASK_FADD=0 -DTASK_FDIV=0 src/harness.asm src/runtime.asm kernel.o")
     a("z88dk-ticks -mz80 -x image.map -pc 0 -start bench_begin -end bench_end -counter 999999999 image.1357.bin")
     a("z88dk-ticks -mz80 -x image.map -pc 0 -end bench_done -counter 999999999 -output seed.ram image.1357.bin")
     a("```")
     a("")
-    a("The second seed, `0xACE1`, is the same image with a different patched word and is checked, not published. Serial-out adds `-lua scripts/io_log.lua`. Upstream sdcc is `sdcc -mz80 -S` and the runner rewrites the assembly for `z88dk-z80asm`. Every argv of this run is in `build/commands.txt`.")
+    a("The second seed, `0xACE1`, is the same image with a different patched word and is checked, not published. Serial-out adds `-lua scripts/io_log.lua`. Upstream sdcc is `sdcc -mz80 -S` and the runner rewrites the assembly for `z88dk-z80asm`. Float tasks pass `--math32` to `zcc` and link that CPU's `math32` library. Every argv of this run is in `build/commands.txt`.")
     a("")
     a("## Tools")
     a("")
@@ -1227,7 +1473,7 @@ def write_report(versions, git_head, ref_rows, rows, indexes, broken_notes, brok
     a("")
     a("## Slice index")
     a("")
-    a("Geometric mean of the seven task scores for the speed preset and the size preset. This is the slice index, not the 24-task base index from the proposal. Balanced is the geometric mean of those two indexes.")
+    a("Geometric mean of the seven base task scores for the speed preset and the size preset. fadd and fdiv are not in this index. This is the slice index, not the 24-task base index from the proposal. Balanced is the geometric mean of those two indexes.")
     a("")
     a("| Compiler | CPU | Preset | Index | Note |")
     a("| --- | --- | --- | --- | --- |")
@@ -1247,6 +1493,27 @@ def write_report(versions, git_head, ref_rows, rows, indexes, broken_notes, brok
                 bal = geometric([sp, sz])
                 a(f"| {compiler} | {cpu} | {fmt_num(bal)} |")
     a("")
+    a("## Float index")
+    a("")
+    a("Geometric mean of the fadd and fdiv scores. Published only where both tasks were scored. A CPU with no math32 product is `no float` in the compiler table and is not a zero in this index.")
+    a("")
+    a("| Compiler | CPU | Preset | Index | Note |")
+    a("| --- | --- | --- | --- | --- |")
+    float_pair: dict[tuple, dict] = {}
+    for key, index, note in float_indexes:
+        compiler, cpu, preset = key
+        float_pair.setdefault((compiler, cpu), {})[preset] = (index, note)
+        shown = fmt_num(index) if isinstance(index, float) else ""
+        a(f"| {compiler} | {cpu} | {preset} | {shown} | {note} |")
+    a("")
+    a("| Compiler | CPU | Balanced |")
+    a("| --- | --- | --- |")
+    for (compiler, cpu), presets in sorted(float_pair.items()):
+        if "speed" in presets and "size" in presets:
+            sp, sz = presets["speed"][0], presets["size"][0]
+            if isinstance(sp, float) and isinstance(sz, float):
+                a(f"| {compiler} | {cpu} | {fmt_num(geometric([sp, sz]))} |")
+    a("")
     a("## Broken run")
     a("")
     a("Kernel `src/kernels/byte_sum_broken.c` stores `src[0]` and drops the rest of the sum. Built as sccz80, z80, speed (`-O2 --opt-code-speed`), and checked as byte-sum.")
@@ -1259,10 +1526,11 @@ def write_report(versions, git_head, ref_rows, rows, indexes, broken_notes, brok
             a(f"- {note}")
     a("")
     absent = sum(1 for row in rows if row.get("task") in ("-", None))
-    measured_cells = len(rows) - absent
+    no_float = sum(1 for row in rows if row.get("note") == "no float")
+    measured_cells = len(rows) - absent - no_float
     a("## Reference candidates reviewed")
     a("")
-    a(f"Third review. Accepted sequences below passed both seeds on z88dk-ticks. This run has {measured_cells} measured cells and {absent} absent rows ({len(rows)} rows in the compiler table) and {len(FAILURES)} failures. The second review's published baseline at n = 247 is the comparison point. `compilers.toml` was checked against the z80-bench preset copy and left unchanged: a tighter reference lowers compiler scores, and a compiler that beat one would be an oracle fault.")
+    a(f"Third review. Accepted sequences below passed both seeds on z88dk-ticks. This run has {measured_cells} measured cells, {absent} absent rows and {no_float} no-float rows ({len(rows)} rows in the compiler table) and {len(FAILURES)} failures. The second review's published baseline at n = 247 is the comparison point. `compilers.toml` was checked against the z80-bench preset copy and left unchanged: a tighter reference lowers compiler scores, and a compiler that beat one would be an oracle fault.")
     a("")
     a("Accepted, smallc at n = 247 unless another ABI is named. Ticks are the speed reference, then the size reference.")
     a("")
@@ -1313,9 +1581,19 @@ def write_report(versions, git_head, ref_rows, rows, indexes, broken_notes, brok
     a("")
     a("spth's Coleco IY routines were translated to z88dk-z80asm and linked with this prologue on the same page. Both seeds matched. Huffman human kernel: 290597 T / 205 bytes (smallc and zsdcc), 290550 T / 199 bytes (sdcc1). The walker is 89 bytes and the input helper is 10. RLE human kernel: 103257 T / 176 bytes (smallc and zsdcc), 103210 T / 170 bytes (sdcc1). The walker is 76 bytes and the input helper is 10. Those kernels are slower and larger than the reference on every z80 ABI, so the reference keeps the portable sequence. 8080 and 8085 have no IY form. isort has no hand assembly in that set.")
     a("")
+    a("## fadd and fdiv")
+    a("")
+    a("Each kernel does 32 binary32 operations on the runtime page: `s[i] + s[32 + i]` and `s[i] / s[32 + i]`. `n` is not the iteration count. The harness clears the sign and sets exponent 127 on all 64 floats before the call, and the checksum folds the 128 result bytes. The divisor is not zero. The seven-task slice index does not include these scores. The float index beside it is the geometric mean of the two, for compilers and CPUs that have both.")
+    a("")
+    a("The reference calls `m32_fsadd_callee` or `m32_fsdiv_callee` with the right-hand value in DEHL and the left-hand value under the return address. That is the body of `l_f32_add` / `l_f32_div` and of the zsdcc callee entry. One sequence is both goals. The library section is `code_fp_math32`, so it is not kernel bytes. The timed region does not call `printf`. A CPU whose `newlibfiles_<cpu>.lst` is missing is `no float`, not 0. z80, 8080 and 8085 each have a product in this tree, and the three products agreed on both seeds. The host add is math32's jam-sticky add. The host divide is binary32 round-ties-even. fadd and fdiv are not in the 5 percent check: the loop runs 32 times, and one math32 call dwarfs the back-edge.")
+    a("")
+    a(f"Reference speed, both seeds passing: fadd {ref_text('fadd')}. fdiv {ref_text('fdiv')}. zsdcc matches smallc on z80 when the prologue is the same length.")
+    a("")
+    a("Upstream sdcc 4.6 sdcccall(1) passes the left float with DE holding the low word and the right float on the stack. z88dk's `___fsadd` expects both operands on the stack and the other register order. `runtime.asm` supplies `___fsadd` and `___fsdiv` that adapt the sdcc call and jump into `m32_fsadd_callee` / `m32_fsdiv_callee`. zsdcc calls the callee symbols in the math32 library directly. The previous report, before these two tasks, had 224 measured cells, 24 absent rows and 248 compiler-table rows.")
+    a("")
     a("## What this run does not claim")
     a("")
-    a("The other catalogue tasks (word-xor, library memcpy, float, io-order, and the rest) are not in this slice. vm1, gbz80 and the z80-superset rows are not in this slice; 8085 is the non-main row. llvm-z80, ez80-clang, fcc, hitech, uc80, dcc and gb-llvm are in the preset table and were not installed here, so they are absent rather than zero. No `memory_write` log is collected; the screen-copy deletion check is the complement prefill.")
+    a("The other catalogue tasks (word-xor, library memcpy, io-order, and the rest) are not in this slice. The benchmark runner in z88dk and the wiki diagram are not in this slice. vm1, gbz80 and the z80-superset rows are not in this slice; 8085 is the non-main row. llvm-z80, ez80-clang, fcc, hitech, uc80, dcc and gb-llvm are in the preset table and were not installed here, so they are absent rather than zero. No `memory_write` log is collected; the screen-copy deletion check is the complement prefill.")
     a("")
     (ROOT / "REPORT.md").write_text("\n".join(lines) + "\n")
 

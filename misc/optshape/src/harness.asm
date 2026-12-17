@@ -238,6 +238,25 @@ rle_lit:
     jp rle_enc
 rle_enc_done:
 ENDIF
+IF TASK_FADD + TASK_FDIV
+    ; Force each of the 64 floats positive with exponent 127. Byte 0
+    ; and byte 1 stay the LCG mantissa. The compiler still loads the
+    ; values from this page, so it cannot fold them.
+    ld hl, bench_src
+    ld b, 64
+f32_enc:
+    inc hl
+    inc hl
+    ld a, (hl)
+    and 0x7F
+    or 0x80
+    ld (hl), a
+    inc hl
+    ld (hl), 0x3F
+    inc hl
+    dec b
+    jp nz, f32_enc
+ENDIF
     ld hl, bench_src
     ld de, bench_dst
     ld bc, 256
@@ -291,7 +310,11 @@ IF TASK_ISORT
     ld bc, 40
     jp sum_fold
 ENDIF
-IF TASK_SCREEN + TASK_HUFFMAN + TASK_RLE + TASK_ISORT
+IF TASK_FADD + TASK_FDIV
+    ld bc, 128
+    jp sum_fold
+ENDIF
+IF TASK_SCREEN + TASK_HUFFMAN + TASK_RLE + TASK_ISORT + TASK_FADD + TASK_FDIV
 sum_fold:
     ld hl, 0
     ld de, bench_dst

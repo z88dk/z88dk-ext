@@ -4,7 +4,7 @@ This directory is a standalone working example of the optshape
 compiler-lowering benchmark proposed in
 [z88dk/z88dk#3417](https://github.com/z88dk/z88dk/issues/3417).
 The proposal text is the design. This tree is the first slice of that
-design: seven tasks, three CPUs, speed and size references, two seeds,
+design: seven base tasks plus fadd and fdiv, three CPUs, speed and size references, two seeds,
 and a score whose ceiling is 100.
 
 It does not use a z88dk makefile and it does not need the z88dk source
@@ -62,10 +62,12 @@ reference is an oracle fault: the prove fails and the cell is not
 published as a number above 100. Absent compilers and CPUs are
 `absent`, not 0.
 
-The slice index is the geometric mean of the seven task scores for the
-speed preset and for the size preset. Balanced is the geometric mean
-of those two indexes. A 0 in the group makes the index 0. The report
-names the lowest task.
+The slice index is the geometric mean of the seven base task scores for
+the speed preset and for the size preset. fadd and fdiv are not in that
+index. Their float index is the geometric mean of those two scores,
+published beside the slice index, and only where both were scored. A 0
+in a group makes that index 0. The report names the lowest task. A CPU
+with no math32 product is `no float`, not 0.
 
 ## Tasks
 
@@ -78,6 +80,8 @@ names the lowest task.
 | isort | `spm_sort` of 20 `struct cvu_sprite`, then the stdcbench Y update `n` times | one `jp` sequence for both goals. Coleco signed Y, stable insertion |
 | huffman | iterative `cvu_get_huffman`, `n` symbols | register-resident walk for both goals. z80 `srl`; 8080 and 8085 `rrca` |
 | rle | `cvu_get_rle`, `n` output bytes | inlined input, `left` in C, escape in memory. One sequence for both goals |
+| fadd | 32 runtime `float` additions, `s[i] + s[32 + i]` | `m32_fsadd_callee` plus the call setup, both goals |
+| fdiv | 32 runtime `float` divisions, divisor not zero | `m32_fsdiv_callee` plus the call setup, both goals |
 
 `strlen` is the copy in `src/runtime.asm`, not the z88dk library. The
 size reference's call stays in the kernel section. The body stays in
@@ -109,7 +113,9 @@ runs all 256. They rely on the scored length domain (the proposal
 range 64..256; this harness produces 224..255), which the reference
 comments state per task. Byte-sum, isort, huffman and rle are the
 compute tasks. Library and I/O tasks are exempt. Screen-copy is not
-in that check. The runner subtracts `LOOP_COST * n` from the speed
+in that check. fadd and fdiv are not in it either: each runs 32
+math32 calls, and one call dwarfs the back-edge, so `LOOP_COST * n`
+does not describe the loop. The runner subtracts `LOOP_COST * n` from the speed
 reference at seed `0x1357` and requires the remainder to be under
 5 percent. Byte-sum's payload is 24 T on z80, 27 T on 8080 and 25 T
 on 8085. isort uses the measured cost of one more iteration between
@@ -200,9 +206,16 @@ those compilers are absent. 80cc drops `-fframe-pointer` on 8080 and
 `src/runtime.asm` vendors the helpers the presets call
 (`l_gint*`, `l_gintspsp`, `l_pint`, `___sdcc_enter_ix`, `l_div_u`,
 `l_divu_16_16x16`, `l_lt`, `l_ne`, `l_uge`, `___moduint`, `___sdcc_call_hl`).
-isort's `% 20` and the Huffman and RLE function pointers lower to
-those calls. They are outside `code_compiler`. The link does not use
-a z88dk clib.
+Float tasks also vendor `l_glong`, `l_glong2sp`, `l_plong`,
+`l_80cc_load32`, `l_80cc_store32` and, on z80, `l_neg_dehl`, the
+zsdcc helpers `____sdcc_4_push_hlix`, `____sdcc_4_ldi_save_bc` and
+`____sdcc_4_copy_srcd_hlix_dst_deix`, plus the upstream-sdcc
+`___fsadd` / `___fsdiv` adapters. isort's `% 20` and the
+Huffman and RLE function pointers lower to the integer helpers. They
+are outside `code_compiler`. The link does not use a z88dk clib.
+Float tasks link that CPU's math32 library and nothing else from the
+clib. `compilers.toml` is not given a math flag; the runner appends
+`--math32` for those tasks only.
 
 ## Compilers and presets
 

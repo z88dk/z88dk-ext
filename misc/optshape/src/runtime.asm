@@ -399,3 +399,238 @@ __moduint_callee:
     ex de, hl
     ret
 ENDIF
+
+IF TASK_FADD + TASK_FDIV
+    ; Float kernels. These stay out of code_compiler. math32 itself is
+    ; linked from the CPU's math32 library, not copied here.
+    SECTION code_l_sccz80
+
+    PUBLIC l_glong
+    PUBLIC l_glonghlp
+    PUBLIC l_glong2sp
+    PUBLIC l_plong
+    PUBLIC l_80cc_load32
+    PUBLIC l_80cc_store32
+
+; Fetch long DEHL from (HL). D is the high byte.
+l_glonghlp:
+    ld a, (hl)
+    inc hl
+    ld h, (hl)
+    ld l, a
+l_glong:
+    ld e, (hl)
+    inc hl
+    ld d, (hl)
+    inc hl
+    ld a, (hl)
+    inc hl
+    ld h, (hl)
+    ld l, a
+    ex de, hl
+    ret
+
+; Fetch long from HL and leave it on the stack in place of this call.
+l_glong2sp:
+    ld e, (hl)
+    inc hl
+    ld d, (hl)
+    inc hl
+    ld a, (hl)
+    inc hl
+    ld h, (hl)
+    ld l, a
+    ex (sp), hl
+    push de
+    jp (hl)
+
+; Store DEHL at (BC), low byte first.
+l_plong:
+    ld a, l
+    ld (bc), a
+    inc bc
+    ld a, h
+    ld (bc), a
+    inc bc
+    ld a, e
+    ld (bc), a
+    inc bc
+    ld a, d
+    ld (bc), a
+    ret
+
+; 80cc --opt-code-size. HL = slot offset from the caller's SP, plus 2.
+l_80cc_load32:
+    add hl, sp
+    ld c, (hl)
+    inc hl
+    ld b, (hl)
+    inc hl
+    ld e, (hl)
+    inc hl
+    ld d, (hl)
+    ld h, b
+    ld l, c
+    ret
+
+; DE = high word, BC = low word.
+l_80cc_store32:
+    add hl, sp
+    ld (hl), c
+    inc hl
+    ld (hl), b
+    inc hl
+    ld (hl), e
+    inc hl
+    ld (hl), d
+    ret
+
+IF __CPU_Z80
+    ; z80 m32_fsadd_callee negates a mantissa with this helper.
+    ; inc de is not an 8080 instruction; 8080 and 8085 math32 do not call it.
+    PUBLIC l_neg_dehl
+l_neg_dehl:
+    ld a, l
+    cpl
+    ld l, a
+    ld a, h
+    cpl
+    ld h, a
+    ld a, e
+    cpl
+    ld e, a
+    ld a, d
+    cpl
+    ld d, a
+    inc l
+    ret nz
+    inc h
+    ret nz
+    inc de
+    ret
+
+    ; Upstream sdcc 4.6 sdcccall(1) returns a float with DE = the low
+    ; word (E = byte 0) and HL = the high word (H = byte 3). The right
+    ; operand is pushed in memory order and the callee drops it.
+    ; math32 wants D = byte 3 and the left operand under the return.
+    ; zsdcc calls ___fsadd_callee / ___fsdiv_callee instead, which the
+    ; math32 library already provides, so those names are not defined here.
+    SECTION code_l_sdcc
+    ; zsdcc -SO2/--opt-code-size copies a float through IX. The library
+    ; was built for the IX frame, which is what zsdcc emits here.
+    PUBLIC ____sdcc_4_push_hlix
+    PUBLIC ____sdcc_4_copy_srcd_hlix_dst_deix
+    PUBLIC ____sdcc_4_ldi_save_bc
+    PUBLIC ____sdcc_4_copy_src_mhl_dst_deix_0
+
+____sdcc_4_push_hlix:
+    pop af
+    push af
+    push af
+    push af
+    push de
+    push ix
+    pop de
+    add hl, de
+    ex de, hl
+    ld hl, 4
+    add hl, sp
+    ex de, hl
+    ldi
+    ldi
+    ldi
+    ld a, (hl)
+    ld (de), a
+    inc bc
+    inc bc
+    inc bc
+    pop de
+    ret
+
+____sdcc_4_copy_srcd_hlix_dst_deix:
+    push ix
+    ex (sp), hl
+    add hl, de
+    ex de, hl
+    pop hl
+    add hl, de
+    ldi
+    ldi
+    ldi
+    ld a, (hl)
+    ld (de), a
+    ret
+
+____sdcc_4_copy_src_mhl_dst_deix_0:
+    ldi
+    ldi
+    ldi
+    ld a, (hl)
+    ld (de), a
+    inc bc
+    inc bc
+    inc bc
+    ret
+
+    defc ____sdcc_4_ldi_save_bc = ____sdcc_4_copy_src_mhl_dst_deix_0
+
+    PUBLIC ___fsadd
+    PUBLIC ___fsdiv
+    EXTERN m32_fsadd_callee
+    EXTERN m32_fsdiv_callee
+
+___fsadd:
+    xor a
+    jp fs_sdcc_op
+___fsdiv:
+    ld a, 1
+fs_sdcc_op:
+    ld (fs_op), a
+    ld a, e
+    ld (fs_left), a
+    ld a, d
+    ld (fs_left+1), a
+    ld a, l
+    ld (fs_left+2), a
+    ld a, h
+    ld (fs_left+3), a
+    pop hl
+    ld (fs_ret), hl
+    pop hl
+    pop de
+    ld (fs_rhl), hl
+    ld (fs_rde), de
+    ld hl, (fs_ret)
+    push hl
+    ld hl, (fs_left+2)
+    push hl
+    ld hl, (fs_left)
+    push hl
+    ld de, (fs_rde)
+    ld hl, (fs_rhl)
+    ld a, (fs_op)
+    or a
+    jp z, fs_sdcc_add
+    call m32_fsdiv_callee
+    jp fs_sdcc_ret
+fs_sdcc_add:
+    call m32_fsadd_callee
+fs_sdcc_ret:
+    push hl
+    ex de, hl
+    pop de
+    ret
+
+    SECTION bss
+fs_left:
+    defs 4
+fs_rde:
+    defs 2
+fs_rhl:
+    defs 2
+fs_ret:
+    defs 2
+fs_op:
+    defb 0
+ENDIF
+ENDIF
