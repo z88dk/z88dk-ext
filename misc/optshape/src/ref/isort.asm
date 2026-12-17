@@ -1,0 +1,212 @@
+; Insertion-sort reference. One sequence serves both goals. It is the
+; stdcbench shape: 20 sprites of 4 bytes, Coleco signed Y, stable
+; insertion sort, then the inner update (i % 20, +30 when i % 8 == 0,
+; then +1, clamp to [-32, 207]) run n times.
+;
+; The sprite table and the index list live in BSS, as the C globals
+; do, so they are not part of the kernel-byte score. Y is stored at
+; stride 4. The compare uses (stored + 32): that unsigned order is
+; the signed Coleco order, and an equal key stops the shift.
+;
+; % 20 is a running counter, % 8 is AND 7. The C source keeps both
+; remainder operators. jp is used on every CPU (jr and djnz are not
+; 8080 or 8085 instructions; a taken jp is also cheaper than a taken
+; jr on z80).
+
+    INCLUDE "prologue.inc"
+
+    ld a, c
+    ld (is_n), a
+    ld de, is_sprites
+    ld b, 80
+is_copy:
+    ld a, (hl)
+    ld (de), a
+    inc hl
+    inc de
+    dec b
+    jp nz, is_copy
+    ld hl, is_list
+    ld b, 20
+    ld c, 0
+is_id:
+    ld (hl), c
+    inc hl
+    inc c
+    dec b
+    jp nz, is_id
+    xor a
+    ld (is_i), a
+    ld (is_m), a
+
+is_outer:
+    ld a, (is_n)
+    ld b, a
+    ld a, (is_i)
+    cp b
+    jp z, is_done
+    ld a, (is_m)
+    add a, a
+    add a, a
+    ld e, a
+    ld d, 0
+    ld hl, is_sprites
+    add hl, de
+    ld c, (hl)
+    ld b, 0
+    ld a, c
+    cp 224
+    jp c, is_wide
+    ld b, 0xFF
+is_wide:
+    ld a, (is_i)
+    and 7
+    jp nz, is_no30
+    ld a, c
+    add a, 30
+    ld c, a
+    ld a, b
+    adc a, 0
+    ld b, a
+is_no30:
+    inc bc
+    ld a, b
+    add a, a
+    jp c, is_neg
+    ld a, c
+    sub 208
+    ld a, b
+    sbc a, 0
+    jp c, is_store
+    ld bc, 207
+    jp is_store
+is_neg:
+    ld a, c
+    sub 0xE0
+    ld a, b
+    sbc a, 0xFF
+    jp nc, is_store
+    ld bc, 0xFFE0
+is_store:
+    ld a, c
+    ld (hl), a
+    ld a, (is_m)
+    inc a
+    cp 20
+    jp c, is_m_ok
+    xor a
+is_m_ok:
+    ld (is_m), a
+    call is_sort
+    ld hl, is_i
+    inc (hl)
+    jp is_outer
+
+is_done:
+    pop de
+    ld hl, is_list
+    ld b, 20
+is_out_list:
+    ld a, (hl)
+    ld (de), a
+    inc hl
+    inc de
+    dec b
+    jp nz, is_out_list
+    ld hl, is_sprites
+    ld b, 20
+is_out_y:
+    ld a, (hl)
+    ld (de), a
+    inc de
+    ld a, l
+    add a, 4
+    ld l, a
+    jp nc, is_out_y_nc
+    inc h
+is_out_y_nc:
+    dec b
+    jp nz, is_out_y
+
+    INCLUDE "epilogue.inc"
+
+is_sort:
+    ld a, 1
+    ld (so_i), a
+is_sfor:
+    ld a, (so_i)
+    cp 20
+    ret nc
+    ld e, a
+    ld d, 0
+    ld hl, is_list
+    add hl, de
+    ld a, (hl)
+    ld (so_temp), a
+    push hl
+    call is_y32
+    ld (so_key), a
+    pop hl
+    ld a, (so_i)
+    ld (so_j), a
+is_while:
+    ld a, (so_j)
+    or a
+    jp z, is_place
+    dec hl
+    ld a, (hl)
+    push hl
+    call is_y32
+    ld e, a
+    ld a, (so_key)
+    cp e
+    pop hl
+    jp nc, is_back
+    ld a, (hl)
+    inc hl
+    ld (hl), a
+    dec hl
+    ld a, (so_j)
+    dec a
+    ld (so_j), a
+    jp is_while
+is_back:
+    inc hl
+is_place:
+    ld a, (so_temp)
+    ld (hl), a
+    ld a, (so_i)
+    inc a
+    ld (so_i), a
+    jp is_sfor
+
+is_y32:
+    add a, a
+    add a, a
+    ld e, a
+    ld d, 0
+    ld hl, is_sprites
+    add hl, de
+    ld a, (hl)
+    add a, 32
+    ret
+
+    SECTION bss
+is_sprites:
+    defs 80
+is_list:
+    defs 20
+is_n:
+    defb 0
+is_i:
+    defb 0
+is_m:
+    defb 0
+so_i:
+    defb 0
+so_j:
+    defb 0
+so_temp:
+    defb 0
+so_key:
+    defb 0

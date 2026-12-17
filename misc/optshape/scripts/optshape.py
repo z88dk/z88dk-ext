@@ -45,8 +45,19 @@ TASKS = (
     ("screen-copy", "screen_copy.c", "TASK_SCREEN", "screen.asm", "screen.asm"),
     ("serial-out", "serial_out.c", "TASK_SERIAL", "serial.asm", "serial.asm"),
     ("lib-strlen", "lib_strlen.c", "TASK_STRLEN", "strlen_speed.asm", "strlen_size.asm"),
+    ("isort", "isort.c", "TASK_ISORT", "isort.asm", "isort.asm"),
+    ("huffman", "huffman.c", "TASK_HUFFMAN", "huffman.asm", "huffman.asm"),
+    ("rle", "rle.c", "TASK_RLE", "rle.asm", "rle.asm"),
 )
-TASK_DEFS = ("TASK_BYTE_SUM", "TASK_SCREEN", "TASK_SERIAL", "TASK_STRLEN")
+TASK_DEFS = (
+    "TASK_BYTE_SUM",
+    "TASK_SCREEN",
+    "TASK_SERIAL",
+    "TASK_STRLEN",
+    "TASK_ISORT",
+    "TASK_HUFFMAN",
+    "TASK_RLE",
+)
 # Effective per-byte cost of the SPEED reference loop, in the ticks model,
 # for the 5 percent entry note. The accepted byte-sum loop is the single
 # B-counter loop (add a,(hl) / inc l / djnz on z80, dec b / jp nz on
@@ -61,7 +72,48 @@ LOOP_COST = {
     ("byte-sum", "z80"): 24.0,
     ("byte-sum", "8080"): 27.0,
     ("byte-sum", "8085"): 25.0,
+    # Per-iteration payload of the speed reference, filled once the
+    # reference ticks are known. The 5 percent check is
+    # ticks - LOOP_COST * n, so this is the inner update, not the entry.
+    # isort: measured cost of one more iteration between n=225 and n=247.
+    # The residual (entry, plus iterations that cost less than that) is under
+    # 5 percent: z80 88076/2278966, 8080 87771/2280143, 8085 86600/2271809.
+    ("isort", "z80"): 8870.0,
+    ("isort", "8080"): 8876.0,
+    ("isort", "8085"): 8847.0,
+    # huffman and rle: average payload leaving a few hundred T for entry.
+    # huffman residuals at n=247: z80 637/225901, 8080 538/242104, 8085 560/227306.
+    # rle residuals: z80 1041/30434, 8080 1008/32130, 8085 1078/29236.
+    ("huffman", "z80"): 912.0,
+    ("huffman", "8080"): 978.0,
+    ("huffman", "8085"): 918.0,
+    ("rle", "z80"): 119.0,
+    ("rle", "8080"): 126.0,
+    ("rle", "8085"): 114.0,
 }
+# Compute tasks whose speed reference must keep entry/exit under 5 percent.
+COMPUTE_TASKS = ("byte-sum", "isort", "huffman", "rle")
+# 16-node tree in the Coleco node format. None keeps the LCG byte (a symbol).
+HUFF_TREE = (
+    (1, 2),
+    (3, 4),
+    (5, 6),
+    (7, 8),
+    (12, 13),
+    (14, 15),
+    (9, 10),
+    (11, 12),
+    (None, 12),
+    (None, 13),
+    (None, 14),
+    (None, 15),
+    (None, None),
+    (None, None),
+    (12, None),
+    (13, None),
+)
+HUFF_ROOT, HUFF_LS, HUFF_BS, HUFF_RS = 0, 8, 12, 14
+RLE_ESCAPE = 0x5A
 
 COMMANDS: list[str] = []
 FAILURES: list[str] = []
@@ -119,6 +171,165 @@ def step_lcg(state: int) -> int:
     return ((state * 33) + 1) & 0xFFFF
 
 
+def fold_bytes(data: list[int]) -> int:
+    total = 0
+    for value in data:
+        total = (total + value) & 0xFFFF
+        total = ((total << 1) | (total >> 15)) & 0xFFFF
+    return total
+
+
+def patch_huffman(buf: list[int]) -> None:
+    for index, (left, right) in enumerate(HUFF_TREE):
+        if left is not None:
+            buf[index * 2] = left
+        if right is not None:
+            buf[index * 2 + 1] = right
+    buf[32] = HUFF_ROOT
+    buf[33] = HUFF_LS
+    buf[34] = HUFF_BS
+    buf[35] = HUFF_RS
+
+
+def huffman_structural() -> set[int]:
+    slots = {32, 33, 34, 35}
+    for index, (left, right) in enumerate(HUFF_TREE):
+        if left is not None:
+            slots.add(index * 2)
+        if right is not None:
+            slots.add(index * 2 + 1)
+    return slots
+
+
+def decode_huffman(buf: list[int], n: int) -> tuple[list[int], int]:
+    """cvu_get_huffman_iterative, n times. Returns symbols and the stream end."""
+    bit = 8
+    buffer = 0
+    ip = 36
+    out = []
+    for _ in range(n):
+        current = buf[32]
+        steps = 0
+        while True:
+            steps += 1
+            if steps > 64:
+                raise SystemExit("huffman walk did not terminate")
+            buffer = (buffer >> 1) & 0xFF
+            if bit == 8:
+                if ip >= 256:
+                    raise SystemExit("huffman stream left the page")
+                buffer = buf[ip]
+                ip += 1
+                bit = 0
+            bit += 1
+            if (buffer & 0x01) == 0:
+                if current >= buf[33] and current < buf[35]:
+                    out.append(buf[current * 2])
+                    break
+                current = buf[current * 2]
+            else:
+                if current >= buf[34]:
+                    out.append(buf[current * 2 + 1])
+                    break
+                current = buf[current * 2 + 1]
+    return out, ip
+
+
+def encode_rle(lcg: list[int], n: int) -> tuple[list[int], int]:
+    """Harness RLE stream. Returns the source page and how many LCG bytes were used."""
+    out = lcg[:]
+    scratch = lcg[:]
+    out[0] = RLE_ESCAPE
+    ip = 1
+    sp = 0
+    produced = 0
+    while produced < n:
+        value = scratch[sp]
+        sp += 1
+        if value == RLE_ESCAPE:
+            value ^= 1
+        if (produced & 15) == 0 and produced + 4 <= n:
+            if ip + 3 > 256:
+                raise SystemExit("rle stream left the page")
+            out[ip] = RLE_ESCAPE
+            out[ip + 1] = 4
+            out[ip + 2] = value
+            ip += 3
+            produced += 4
+        else:
+            if ip >= 256:
+                raise SystemExit("rle stream left the page")
+            out[ip] = value
+            ip += 1
+            produced += 1
+    return out, sp
+
+
+def decode_rle(buf: list[int], n: int) -> list[int]:
+    escape = buf[0]
+    ip = 1
+    left = 0
+    buffer = 0
+    out = []
+    for _ in range(n):
+        if left:
+            left = (left - 1) & 0xFF
+            out.append(buffer)
+            continue
+        if ip >= 256:
+            raise SystemExit("rle read left the page")
+        nxt = buf[ip]
+        ip += 1
+        if nxt != escape:
+            out.append(nxt)
+            continue
+        if ip + 1 >= 256:
+            raise SystemExit("rle run left the page")
+        left = buf[ip]
+        buffer = buf[ip + 1]
+        ip += 2
+        left = (left - 1) & 0xFF
+        out.append(buffer)
+    return out
+
+
+def coleco_get(stored: int) -> int:
+    if stored > 223:
+        return stored - 256
+    return stored
+
+
+def coleco_set(y: int) -> int:
+    if y > 207:
+        y = 207
+    if y < -32:
+        y = -32
+    if y < 0:
+        y += 256
+    return y & 0xFF
+
+
+def isort_output(buf: list[int], n: int) -> list[int]:
+    sprites = [buf[i * 4] for i in range(20)]
+    order = list(range(20))
+    for i in range(n):
+        idx = i % 20
+        y = coleco_get(sprites[idx])
+        if i % 8 == 0:
+            y += 30
+        y += 1
+        sprites[idx] = coleco_set(y)
+        for slot in range(1, 20):
+            j = slot
+            temp = order[j]
+            key = coleco_get(sprites[temp])
+            while j and key < coleco_get(sprites[order[j - 1]]):
+                order[j] = order[j - 1]
+                j -= 1
+            order[j] = temp
+    return order + sprites
+
+
 def prepare_host(seed: int, task: str) -> tuple[int, list[int]]:
     n = 224 + (seed & 0x1F)
     state = seed & 0xFFFF
@@ -131,6 +342,10 @@ def prepare_host(seed: int, task: str) -> tuple[int, list[int]]:
             if buf[i] == 0:
                 buf[i] = 1
         buf[n - 1] = 0
+    elif task == "huffman":
+        patch_huffman(buf)
+    elif task == "rle":
+        buf, _used = encode_rle(buf, n)
     return n, buf
 
 
@@ -140,12 +355,16 @@ def expect_result(task: str, n: int, buf: list[int]) -> int:
         for i in range(n):
             total = (total + buf[i]) & 0xFF
         return total
-    if task == "screen-copy":
-        total = 0
-        for i in range(n):
-            total = (total + buf[i]) & 0xFFFF
-            total = ((total << 1) | (total >> 15)) & 0xFFFF
-        return total
+    if task in ("screen-copy", "huffman", "rle", "isort"):
+        if task == "huffman":
+            data, _ip = decode_huffman(buf, n)
+        elif task == "rle":
+            data = decode_rle(buf, n)
+        elif task == "isort":
+            data = isort_output(buf, n)
+        else:
+            data = buf[:n]
+        return fold_bytes(data)
     if task == "serial-out":
         return n
     if task == "lib-strlen":
@@ -179,6 +398,63 @@ def self_test() -> None:
         raise SystemExit("self-test: a tie or a slower result was an oracle fault")
     if percent(1000, 1000) > 100.0 or percent(1000, 1001) > 100.0:
         raise SystemExit("self-test: percent rounded a non-faster result above 100")
+    task_self_test()
+
+
+def task_self_test() -> None:
+    structural = huffman_structural()
+    for seed in SEEDS:
+        n, raw = prepare_host(seed, "byte-sum")
+        patched = raw[:]
+        patch_huffman(patched)
+        symbols, ip = decode_huffman(patched, n)
+        if len(symbols) != n or ip > 256:
+            raise SystemExit(f"self-test huffman seed {seed:#x} length")
+        base = fold_bytes(symbols)
+        for index in range(36, ip):
+            if index in structural:
+                continue
+            trial = patched[:]
+            trial[index] ^= 0xFF
+            if fold_bytes(decode_huffman(trial, n)[0]) == base:
+                raise SystemExit(f"self-test huffman byte {index} is dead")
+        for index, (left, right) in enumerate(HUFF_TREE):
+            for sel, child in ((0, left), (1, right)):
+                if child is not None:
+                    continue
+                slot = index * 2 + sel
+                trial = patched[:]
+                trial[slot] ^= 0xFF
+                if fold_bytes(decode_huffman(trial, n)[0]) == base:
+                    raise SystemExit(f"self-test huffman symbol {slot} is dead")
+        encoded, used = encode_rle(raw, n)
+        decoded = decode_rle(encoded, n)
+        if len(decoded) != n:
+            raise SystemExit(f"self-test rle seed {seed:#x} length")
+        if not any(encoded[i] == RLE_ESCAPE and encoded[i + 1] == 4 for i in range(1, 200)):
+            raise SystemExit("self-test rle never took the run path")
+        if not any(encoded[i] != RLE_ESCAPE for i in range(1, used)):
+            raise SystemExit("self-test rle never took the literal path")
+        rbase = fold_bytes(decoded)
+        for index in range(used):
+            trial = raw[:]
+            trial[index] ^= 0xFF
+            again, _used = encode_rle(trial, n)
+            if fold_bytes(decode_rle(again, n)) == rbase:
+                raise SystemExit(f"self-test rle lcg byte {index} is dead")
+        order = isort_output(raw, n)
+        perm = order[:20]
+        if sorted(perm) != list(range(20)):
+            raise SystemExit("self-test isort list is not a permutation")
+        ys = order[20:]
+        keys = [coleco_get(ys[i]) for i in perm]
+        if keys != sorted(keys):
+            raise SystemExit("self-test isort is not ordered by Coleco Y")
+        flipped = raw[:]
+        for i in range(20):
+            flipped[i * 4] ^= 0xFF
+        if fold_bytes(isort_output(flipped, n)) == fold_bytes(order):
+            raise SystemExit("self-test isort ignored the Y bytes")
 
 
 def percent(reference: int, measured: int) -> float:
@@ -287,54 +563,98 @@ def load_image(image_bin: Path, syms: dict[str, int]) -> bytearray:
 
 
 def convert_sdcc(text: str) -> str:
-    """Rewrite sdcc -S into z88dk-z80asm. A .globl is PUBLIC when this
-    file defines the label, and EXTERN when sdcc only calls it."""
+    """Rewrite sdcc -S into z88dk-z80asm.
+
+    A .globl is PUBLIC when this file defines the label, and EXTERN when
+    sdcc only calls it. Local labels are per-function in sdcc (`00102$`
+    repeats in every function), so each one is prefixed with the current
+    global name. `<(_sym)` / `>(_sym)` become the low and high byte.
+    `_DATA` / `.ds` land in bss_compiler, not in the kernel-byte section.
+    A call to a helper that sdcc did not .globl (___moduint,
+    ___sdcc_enter_ix, ___sdcc_call_hl) is emitted as EXTERN.
+    """
     raw_lines = [raw.strip() for raw in text.splitlines()]
     defined = set()
     for line in raw_lines:
-        match = re.match(r"^([A-Za-z_.][A-Za-z0-9_]*)::$", line)
+        match = re.match(r"^([A-Za-z_.][A-Za-z0-9_]*)::?$", line)
         if match:
             defined.add(match.group(1))
     out = [
         "; Converted from sdcc -S into z88dk-z80asm syntax.",
         "    SECTION code_compiler",
     ]
-    in_code = False
+    area = None
+    current_fn = "_sdcc"
     for line in raw_lines:
         if not line:
             continue
         if line.startswith(";"):
-            if in_code:
+            if area == "code":
                 out.append(";" + line[1:])
             continue
         if line.startswith(".area"):
-            in_code = "_CODE" in line
+            if re.search(r"\b_CODE\b", line):
+                area = "code"
+                out.append("    SECTION code_compiler")
+            elif re.search(r"\b_DATA\b", line):
+                area = "bss"
+                out.append("    SECTION bss_compiler")
+            else:
+                area = None
             continue
         if line.startswith(".globl"):
             name = line.split()[1]
             kind = "PUBLIC" if name in defined else "EXTERN"
             out.append(f"    {kind} {name}")
             continue
+        if line.startswith(".ds"):
+            if area == "bss":
+                out.append("    defs " + line.split()[1])
+            continue
         if line.startswith("."):
             continue
         assign = re.match(r"^([A-Za-z_.][A-Za-z0-9_]*)\s*=\s*(.+)$", line)
         if assign and not line.endswith(":"):
+            # SFR equates sit above any .area. A defc keeps out (_SERIAL), a
+            # from becoming an undefined symbol.
             out.append(f"    defc {assign.group(1)} = {assign.group(2)}")
             continue
-        if not in_code and not line.endswith(":"):
+        glob = re.match(r"^([A-Za-z_.][A-Za-z0-9_]*)::?$", line)
+        if glob:
+            current_fn = glob.group(1)
+        if area not in ("code", "bss"):
             continue
-        line = re.sub(r"(\d+)\$", r"L\1", line)
+        if area == "bss" and not line.endswith(":"):
+            continue
+        line = re.sub(
+            r"(\d+)\$",
+            lambda m, fn=current_fn: f"{fn}_L{m.group(1)}",
+            line,
+        )
         line = re.sub(r"^([A-Za-z_.][A-Za-z0-9_]*)::$", r"\1:", line)
         line = re.sub(
             r"(-?)(\d+)\s+\(ix\)",
             lambda m: f"(ix-{m.group(2)})" if m.group(1) else f"(ix+{m.group(2)})",
             line,
         )
+        # No outer parentheses: z80asm treats (expr) as an indirect
+        # operand. `_sym & 255` is the low byte, `_sym / 256` the high.
+        line = re.sub(r"#<\(([^)]+)\)", r"\1 & 255", line)
+        line = re.sub(r"#>\(([^)]+)\)", r"\1 / 256", line)
         line = line.replace("#", "")
         if line.endswith(":"):
             out.append(line)
         else:
             out.append("    " + line)
+    body = "\n".join(out)
+    defined_labels = set(re.findall(r"(?m)^([A-Za-z_.][A-Za-z0-9_]*):\s*$", body))
+    defined_const = set(re.findall(r"(?m)^\s*defc\s+([A-Za-z_.][A-Za-z0-9_]*)\s*=", body))
+    declared = set(re.findall(r"(?m)^\s*(?:PUBLIC|EXTERN)\s+(\S+)\s*$", body))
+    referenced = set(re.findall(r"\b(_[A-Za-z0-9_]+)\b", body))
+    missing = sorted(referenced - defined_labels - defined_const - declared)
+    if missing:
+        externs = [f"    EXTERN {name}" for name in missing]
+        out = out[:2] + externs + out[2:]
     out.append("")
     return "\n".join(out)
 
@@ -647,12 +967,12 @@ def main() -> int:
                             f"ok={other['ok']} log={published['log_ok']}/{other['log_ok']}"
                         )
                     ref_rows.append((task_name, cpu, abi, goal, rec, published))
-                    if task_name == "byte-sum" and goal == "speed" and published["ticks"]:
+                    if task_name in COMPUTE_TASKS and goal == "speed" and published["ticks"]:
                         cost = LOOP_COST[(task_name, cpu)] * published["n"]
                         remainder = published["ticks"] - cost
                         if remainder < 0 or remainder >= 0.05 * published["ticks"]:
                             fail(
-                                f"byte-sum {cpu} {abi} remainder {remainder} "
+                                f"{task_name} {cpu} {abi} remainder {remainder} "
                                 f"of {published['ticks']} is outside the 5 percent rule"
                             )
 
@@ -837,7 +1157,7 @@ def write_report(versions, git_head, ref_rows, rows, indexes, broken_notes, brok
     a("")
     a("This file is the proof run of the standalone example in `misc/optshape`.")
     a("The example implements the proposal in [z88dk/z88dk#3417](https://github.com/z88dk/z88dk/issues/3417).")
-    a("It is the first slice (byte-sum, screen-copy, serial-out, lib-strlen on z80, 8080 and 8085), not the full CPU catalogue.")
+    a("It is the first slice (byte-sum, screen-copy, serial-out, lib-strlen, isort, huffman and rle on z80, 8080 and 8085), not the full CPU catalogue.")
     a("")
     a("## Command")
     a("")
@@ -851,7 +1171,7 @@ def write_report(versions, git_head, ref_rows, rows, indexes, broken_notes, brok
     a("")
     a("```")
     a("zcc +z80 -clib=classic -compiler=sccz80 -mz80 -O2 --opt-code-speed -c -o kernel.o src/kernels/byte_sum.c")
-    a("z88dk-z80asm -mz80 -b -m -s -Obuild -oimage.bin -I src/ref -DABI_SMALLC=1 -DABI_ZSDCC=0 -DABI_SDCC1=0 -D__CPU_Z80=1 -DOPT_SPEED=1 -DTASK_BYTE_SUM=1 -DTASK_SCREEN=0 -DTASK_SERIAL=0 -DTASK_STRLEN=0 src/harness.asm src/runtime.asm kernel.o")
+    a("z88dk-z80asm -mz80 -b -m -s -Obuild -oimage.bin -I src/ref -DABI_SMALLC=1 -DABI_ZSDCC=0 -DABI_SDCC1=0 -D__CPU_Z80=1 -DOPT_SPEED=1 -DTASK_BYTE_SUM=1 -DTASK_SCREEN=0 -DTASK_SERIAL=0 -DTASK_STRLEN=0 -DTASK_ISORT=0 -DTASK_HUFFMAN=0 -DTASK_RLE=0 src/harness.asm src/runtime.asm kernel.o")
     a("z88dk-ticks -mz80 -x image.map -pc 0 -start bench_begin -end bench_end -counter 999999999 image.1357.bin")
     a("z88dk-ticks -mz80 -x image.map -pc 0 -end bench_done -counter 999999999 -output seed.ram image.1357.bin")
     a("```")
@@ -907,7 +1227,7 @@ def write_report(versions, git_head, ref_rows, rows, indexes, broken_notes, brok
     a("")
     a("## Slice index")
     a("")
-    a("Geometric mean of the four task scores for the speed preset and the size preset. This is the slice index, not the 24-task base index from the proposal. Balanced is the geometric mean of those two indexes.")
+    a("Geometric mean of the seven task scores for the speed preset and the size preset. This is the slice index, not the 24-task base index from the proposal. Balanced is the geometric mean of those two indexes.")
     a("")
     a("| Compiler | CPU | Preset | Index | Note |")
     a("| --- | --- | --- | --- | --- |")
@@ -966,6 +1286,32 @@ def write_report(versions, git_head, ref_rows, rows, indexes, broken_notes, brok
     a("## Review delta")
     a("")
     a("Baseline is the second review at 586468b, n = 247 / 225. Same-length speed ticks, smallc: byte-sum z80 6727 -> 6207, 8080 6975 -> 6950, 8085 6979 -> 6445; screen-copy z80 5473 -> 4288, 8080 7355 -> 4807, 8085 7773 -> 4434; serial-out z80 5450 -> 4246, 8080 6831 -> 5410, 8085 6995 -> 5170; lib-strlen z80 5544 -> 5518, 8080 7369 -> 5750, 8085 6881 -> 4755. Size kernel bytes shrink where the entry or the call shrank (byte-sum z80 33 -> 28, serial-out z80 23 -> 14, lib-strlen zsdcc 28 -> 19, sdcc1 20 -> 12, 8085 smallc 22 -> 16). An intermediate 16-bit fix of the old quad shift added 8 to 10 T at n = 247 and was replaced by the chains above. Second-review slice indexes for scale: 80cc z80 size 49.9 speed 35.2, 8080 size 54.8 speed 43.8, 8085 size 67.0 speed 45.1; zsdcc z80 size 73.0 speed 20.8. This run's indexes are in the table above.")
+    a("")
+    a("## isort, Huffman and RLE")
+    a("")
+    a("The C is the stdcbench / libcvu function. `kernel()` fills runtime buffers and calls it. One sequence is both the speed reference and the size reference. The previous four-task report had 128 measured cells, 24 absent rows and 152 compiler-table rows. Absent rows are missing compilers and CPUs.")
+    a("")
+    a("isort is `spm_sort` of 20 `struct cvu_sprite` values, with the Coleco get/set clamp. The const `y_startpositions` tables are not linked. The kernel writes the sprite fields from the runtime page, writes the identity list, and runs the stdcbench update `n` times (`i % 20`, plus 30 when `i % 8 == 0`, plus 1, then the clamp). The checksum folds 40 bytes: 20 list indexes, then 20 Y values in sprite-index order. x, name and tag are stored with the struct. Huffman is `cvu_get_huffman_iterative`. The recursive walker is the same branches with a call and is not a measured task. The harness builds a 16-node tree in the Coleco node format; a 255-node tree does not fit the page. Symbol bytes and the bitstream stay LCG bytes. RLE is `cvu_get_rle`. The escape byte is loaded from src[0], where the harness writes `0x5A`. The stream takes the literal path and the escape-run path, and the count is never 0. Huffman and RLE are separate tasks so each measured kernel is one of those functions.")
+    a("")
+
+    def ref_speed(task: str, cpu: str, abi: str) -> tuple[int | None, int | None]:
+        for task_name, cpu_r, abi_r, goal_r, rec, published in ref_rows:
+            if (task_name, cpu_r, abi_r, goal_r) == (task, cpu, abi, "speed") and published.get("ticks"):
+                return published["ticks"], rec["kernel_bytes"]
+        return None, None
+
+    def ref_text(task: str) -> str:
+        parts = []
+        for cpu, abi in (("z80", "smallc"), ("8080", "smallc"), ("8085", "smallc"), ("z80", "sdcc1")):
+            ticks_n, nbytes = ref_speed(task, cpu, abi)
+            if ticks_n is None:
+                continue
+            parts.append(f"{cpu} {abi} {ticks_n} T / {nbytes} bytes")
+        return "; ".join(parts)
+
+    a(f"Reference speed at n = 247, both seeds passing: isort {ref_text('isort')}. huffman {ref_text('huffman')}. rle {ref_text('rle')}. zsdcc matches smallc on z80 because the body is the same and the prologue is the same length.")
+    a("")
+    a("spth's Coleco IY routines were translated to z88dk-z80asm and linked with this prologue on the same page. Both seeds matched. Huffman human kernel: 290597 T / 205 bytes (smallc and zsdcc), 290550 T / 199 bytes (sdcc1). The walker is 89 bytes and the input helper is 10. RLE human kernel: 103257 T / 176 bytes (smallc and zsdcc), 103210 T / 170 bytes (sdcc1). The walker is 76 bytes and the input helper is 10. Those kernels are slower and larger than the reference on every z80 ABI, so the reference keeps the portable sequence. 8080 and 8085 have no IY form. isort has no hand assembly in that set.")
     a("")
     a("## What this run does not claim")
     a("")

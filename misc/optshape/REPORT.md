@@ -2,7 +2,7 @@
 
 This file is the proof run of the standalone example in `misc/optshape`.
 The example implements the proposal in [z88dk/z88dk#3417](https://github.com/z88dk/z88dk/issues/3417).
-It is the first slice (byte-sum, screen-copy, serial-out, lib-strlen on z80, 8080 and 8085), not the full CPU catalogue.
+It is the first slice (byte-sum, screen-copy, serial-out, lib-strlen, isort, huffman and rle on z80, 8080 and 8085), not the full CPU catalogue.
 
 ## Command
 
@@ -16,7 +16,7 @@ A z80 sccz80 byte-sum speed cell is built and timed like this (paths under `buil
 
 ```
 zcc +z80 -clib=classic -compiler=sccz80 -mz80 -O2 --opt-code-speed -c -o kernel.o src/kernels/byte_sum.c
-z88dk-z80asm -mz80 -b -m -s -Obuild -oimage.bin -I src/ref -DABI_SMALLC=1 -DABI_ZSDCC=0 -DABI_SDCC1=0 -D__CPU_Z80=1 -DOPT_SPEED=1 -DTASK_BYTE_SUM=1 -DTASK_SCREEN=0 -DTASK_SERIAL=0 -DTASK_STRLEN=0 src/harness.asm src/runtime.asm kernel.o
+z88dk-z80asm -mz80 -b -m -s -Obuild -oimage.bin -I src/ref -DABI_SMALLC=1 -DABI_ZSDCC=0 -DABI_SDCC1=0 -D__CPU_Z80=1 -DOPT_SPEED=1 -DTASK_BYTE_SUM=1 -DTASK_SCREEN=0 -DTASK_SERIAL=0 -DTASK_STRLEN=0 -DTASK_ISORT=0 -DTASK_HUFFMAN=0 -DTASK_RLE=0 src/harness.asm src/runtime.asm kernel.o
 z88dk-ticks -mz80 -x image.map -pc 0 -start bench_begin -end bench_end -counter 999999999 image.1357.bin
 z88dk-ticks -mz80 -x image.map -pc 0 -end bench_done -counter 999999999 -output seed.ram image.1357.bin
 ```
@@ -33,8 +33,8 @@ The second seed, `0xACE1`, is the same image with a different patched word and i
 - `zsdcc`: ZSDCC IS A MODIFICATION OF SDCC FOR Z88DK / Build: 4.6.0 #16639 (Linux) pr3093 Dec 16 2026
 - `sdcc`: SDCC : z80 TD- 4.6.7 #17521 (Linux) / published under GNU General Public License (GPL)
 
-Reference revision: sha256 `452bbd061253c18709d3287bf4ee64b129d78368e55f665c06bcba20ec4f2c82` of `src/ref`.
-Worktree HEAD while this file was generated: `1588ad762ef31ac3f08c5970199276e391cebb10`.
+Reference revision: sha256 `c08fedbe1e11e10410b07169a5e81054dce2343ed5248b3bece88f375fd82fef` of `src/ref`.
+Worktree HEAD while this file was generated: `fef103af0d8232ea20a2073113172ac1e61f9899`.
 When this report is committed together with those sources, that HEAD is the parent of the adding commit. The digest is the revision the table uses.
 Published seed `0x1357` gives n = 247. Deletion seed `0xACE1` gives n = 225. Both are in 64..256.
 Score is `100 * reference / measured`, rounded half up to one decimal. A checksum miss or a counter hit scores 0. A correct result better than the reference is an oracle fault and is not published as a score above 100.
@@ -45,46 +45,76 @@ The reference program is patched and run on both seeds. Published ticks are seed
 
 | Task | CPU | ABI | Goal | Ticks | Kernel bytes | Image bytes | Seeds |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| byte-sum | z80 | smallc | speed | 6207 | 28 | 900 | pass |
-| byte-sum | z80 | smallc | size | 6207 | 28 | 900 | pass |
-| byte-sum | 8080 | smallc | speed | 6950 | 30 | 891 | pass |
-| byte-sum | 8080 | smallc | size | 6950 | 30 | 891 | pass |
-| byte-sum | 8085 | smallc | speed | 6445 | 25 | 886 | pass |
-| byte-sum | 8085 | smallc | size | 6445 | 25 | 886 | pass |
-| byte-sum | z80 | zsdcc | speed | 6207 | 28 | 900 | pass |
-| byte-sum | z80 | zsdcc | size | 6207 | 28 | 900 | pass |
-| byte-sum | z80 | sdcc1 | speed | 6160 | 22 | 885 | pass |
-| byte-sum | z80 | sdcc1 | size | 6160 | 22 | 885 | pass |
-| screen-copy | z80 | smallc | speed | 4288 | 547 | 1419 | pass |
-| screen-copy | z80 | smallc | size | 5447 | 22 | 894 | pass |
-| screen-copy | 8080 | smallc | speed | 4807 | 738 | 1599 | pass |
-| screen-copy | 8080 | smallc | size | 9898 | 29 | 890 | pass |
-| screen-copy | 8085 | smallc | speed | 4434 | 576 | 1437 | pass |
-| screen-copy | 8085 | smallc | size | 9147 | 24 | 885 | pass |
-| screen-copy | z80 | zsdcc | speed | 4288 | 547 | 1419 | pass |
-| screen-copy | z80 | zsdcc | size | 5447 | 22 | 894 | pass |
-| screen-copy | z80 | sdcc1 | speed | 4241 | 541 | 1404 | pass |
-| screen-copy | z80 | sdcc1 | size | 5400 | 16 | 879 | pass |
-| serial-out | z80 | smallc | speed | 4246 | 539 | 1411 | pass |
-| serial-out | z80 | smallc | size | 8850 | 14 | 886 | pass |
-| serial-out | 8080 | smallc | speed | 5410 | 960 | 1821 | pass |
-| serial-out | 8080 | smallc | size | 9350 | 16 | 877 | pass |
-| serial-out | 8085 | smallc | speed | 5170 | 960 | 1821 | pass |
-| serial-out | 8085 | smallc | size | 8860 | 16 | 877 | pass |
-| serial-out | z80 | zsdcc | speed | 4292 | 543 | 1415 | pass |
-| serial-out | z80 | zsdcc | size | 8892 | 17 | 889 | pass |
-| serial-out | z80 | sdcc1 | speed | 4183 | 537 | 1400 | pass |
-| serial-out | z80 | sdcc1 | size | 8787 | 12 | 875 | pass |
-| lib-strlen | z80 | smallc | speed | 5518 | 36 | 908 | pass |
-| lib-strlen | z80 | smallc | size | 11007 | 22 | 894 | pass |
-| lib-strlen | 8080 | smallc | speed | 5750 | 1312 | 2173 | pass |
-| lib-strlen | 8080 | smallc | size | 10510 | 22 | 883 | pass |
-| lib-strlen | 8085 | smallc | speed | 4755 | 1307 | 2168 | pass |
-| lib-strlen | 8085 | smallc | size | 10193 | 16 | 877 | pass |
-| lib-strlen | z80 | zsdcc | speed | 5518 | 36 | 908 | pass |
-| lib-strlen | z80 | zsdcc | size | 10961 | 19 | 891 | pass |
-| lib-strlen | z80 | sdcc1 | speed | 5471 | 30 | 893 | pass |
-| lib-strlen | z80 | sdcc1 | size | 10816 | 12 | 875 | pass |
+| byte-sum | z80 | smallc | speed | 6207 | 28 | 1085 | pass |
+| byte-sum | z80 | smallc | size | 6207 | 28 | 1085 | pass |
+| byte-sum | 8080 | smallc | speed | 6950 | 30 | 1064 | pass |
+| byte-sum | 8080 | smallc | size | 6950 | 30 | 1064 | pass |
+| byte-sum | 8085 | smallc | speed | 6445 | 25 | 1097 | pass |
+| byte-sum | 8085 | smallc | size | 6445 | 25 | 1097 | pass |
+| byte-sum | z80 | zsdcc | speed | 6207 | 28 | 1085 | pass |
+| byte-sum | z80 | zsdcc | size | 6207 | 28 | 1085 | pass |
+| byte-sum | z80 | sdcc1 | speed | 6160 | 22 | 1070 | pass |
+| byte-sum | z80 | sdcc1 | size | 6160 | 22 | 1070 | pass |
+| screen-copy | z80 | smallc | speed | 4288 | 547 | 1604 | pass |
+| screen-copy | z80 | smallc | size | 5447 | 22 | 1079 | pass |
+| screen-copy | 8080 | smallc | speed | 4807 | 738 | 1772 | pass |
+| screen-copy | 8080 | smallc | size | 9898 | 29 | 1063 | pass |
+| screen-copy | 8085 | smallc | speed | 4434 | 576 | 1648 | pass |
+| screen-copy | 8085 | smallc | size | 9147 | 24 | 1096 | pass |
+| screen-copy | z80 | zsdcc | speed | 4288 | 547 | 1604 | pass |
+| screen-copy | z80 | zsdcc | size | 5447 | 22 | 1079 | pass |
+| screen-copy | z80 | sdcc1 | speed | 4241 | 541 | 1589 | pass |
+| screen-copy | z80 | sdcc1 | size | 5400 | 16 | 1064 | pass |
+| serial-out | z80 | smallc | speed | 4246 | 539 | 1596 | pass |
+| serial-out | z80 | smallc | size | 8850 | 14 | 1071 | pass |
+| serial-out | 8080 | smallc | speed | 5410 | 960 | 1994 | pass |
+| serial-out | 8080 | smallc | size | 9350 | 16 | 1050 | pass |
+| serial-out | 8085 | smallc | speed | 5170 | 960 | 2032 | pass |
+| serial-out | 8085 | smallc | size | 8860 | 16 | 1088 | pass |
+| serial-out | z80 | zsdcc | speed | 4292 | 543 | 1600 | pass |
+| serial-out | z80 | zsdcc | size | 8892 | 17 | 1074 | pass |
+| serial-out | z80 | sdcc1 | speed | 4183 | 537 | 1585 | pass |
+| serial-out | z80 | sdcc1 | size | 8787 | 12 | 1060 | pass |
+| lib-strlen | z80 | smallc | speed | 5518 | 36 | 1093 | pass |
+| lib-strlen | z80 | smallc | size | 11007 | 22 | 1079 | pass |
+| lib-strlen | 8080 | smallc | speed | 5750 | 1312 | 2346 | pass |
+| lib-strlen | 8080 | smallc | size | 10510 | 22 | 1056 | pass |
+| lib-strlen | 8085 | smallc | speed | 4755 | 1307 | 2379 | pass |
+| lib-strlen | 8085 | smallc | size | 10193 | 16 | 1088 | pass |
+| lib-strlen | z80 | zsdcc | speed | 5518 | 36 | 1093 | pass |
+| lib-strlen | z80 | zsdcc | size | 10961 | 19 | 1076 | pass |
+| lib-strlen | z80 | sdcc1 | speed | 5471 | 30 | 1078 | pass |
+| lib-strlen | z80 | sdcc1 | size | 10816 | 12 | 1060 | pass |
+| isort | z80 | smallc | speed | 2278966 | 299 | 1463 | pass |
+| isort | z80 | smallc | size | 2278966 | 299 | 1463 | pass |
+| isort | 8080 | smallc | speed | 2280143 | 299 | 1440 | pass |
+| isort | 8080 | smallc | size | 2280143 | 299 | 1440 | pass |
+| isort | 8085 | smallc | speed | 2271809 | 294 | 1473 | pass |
+| isort | 8085 | smallc | size | 2271809 | 294 | 1473 | pass |
+| isort | z80 | zsdcc | speed | 2278966 | 299 | 1463 | pass |
+| isort | z80 | zsdcc | size | 2278966 | 299 | 1463 | pass |
+| isort | z80 | sdcc1 | speed | 2278919 | 293 | 1448 | pass |
+| isort | z80 | sdcc1 | size | 2278919 | 293 | 1448 | pass |
+| huffman | z80 | smallc | speed | 225901 | 188 | 1253 | pass |
+| huffman | z80 | smallc | size | 225901 | 188 | 1253 | pass |
+| huffman | 8080 | smallc | speed | 242104 | 189 | 1231 | pass |
+| huffman | 8080 | smallc | size | 242104 | 189 | 1231 | pass |
+| huffman | 8085 | smallc | speed | 227306 | 184 | 1264 | pass |
+| huffman | 8085 | smallc | size | 227306 | 184 | 1264 | pass |
+| huffman | z80 | zsdcc | speed | 225901 | 188 | 1253 | pass |
+| huffman | z80 | zsdcc | size | 225901 | 188 | 1253 | pass |
+| huffman | z80 | sdcc1 | speed | 225854 | 182 | 1238 | pass |
+| huffman | z80 | sdcc1 | size | 225854 | 182 | 1238 | pass |
+| rle | z80 | smallc | speed | 30434 | 75 | 1390 | pass |
+| rle | z80 | smallc | size | 30434 | 75 | 1390 | pass |
+| rle | 8080 | smallc | speed | 32130 | 75 | 1367 | pass |
+| rle | 8080 | smallc | size | 32130 | 75 | 1367 | pass |
+| rle | 8085 | smallc | speed | 29236 | 70 | 1400 | pass |
+| rle | 8085 | smallc | size | 29236 | 70 | 1400 | pass |
+| rle | z80 | zsdcc | speed | 30434 | 75 | 1390 | pass |
+| rle | z80 | zsdcc | size | 30434 | 75 | 1390 | pass |
+| rle | z80 | sdcc1 | speed | 30387 | 69 | 1375 | pass |
+| rle | z80 | sdcc1 | size | 30387 | 69 | 1375 | pass |
 
 A reference scored against itself is 100.0 whenever the seeds pass, because the measured ticks and the kernel bytes are the reference.
 
@@ -94,118 +124,202 @@ Presets come from `compilers.toml` (the z80-bench table). `minsize` and `size` s
 
 | Compiler | CPU | Preset | Flags | Task | Checksum | Ref ticks | Ticks | Ref bytes | Kernel bytes | Image bytes | Score | Note |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| sccz80 | z80 | minsize | `-O3` | byte-sum | pass | 6207 | 144366 | 28 | 93 | 965 | 30.1 | pass |
-| sccz80 | z80 | minsize | `-O3` | screen-copy | pass | 5447 | 157162 | 22 | 73 | 945 | 30.1 | pass |
-| sccz80 | z80 | minsize | `-O3` | serial-out | pass | 8850 | 108675 | 14 | 55 | 927 | 25.5 | pass |
-| sccz80 | z80 | minsize | `-O3` | lib-strlen | pass | 11007 | 11341 | 22 | 43 | 915 | 51.2 | pass |
-| sccz80 | z80 | size | `-O2` | byte-sum | pass | 6207 | 144366 | 28 | 93 | 965 | 30.1 | pass |
-| sccz80 | z80 | size | `-O2` | screen-copy | pass | 5447 | 157150 | 22 | 74 | 946 | 29.7 | pass |
-| sccz80 | z80 | size | `-O2` | serial-out | pass | 8850 | 108675 | 14 | 55 | 927 | 25.5 | pass |
-| sccz80 | z80 | size | `-O2` | lib-strlen | pass | 11007 | 11341 | 22 | 43 | 915 | 51.2 | pass |
-| sccz80 | z80 | speed | `-O2 --opt-code-speed` | byte-sum | pass | 6207 | 110665 | 28 | 112 | 984 | 5.6 | pass |
-| sccz80 | z80 | speed | `-O2 --opt-code-speed` | screen-copy | pass | 4288 | 113336 | 547 | 94 | 966 | 3.8 | pass |
-| sccz80 | z80 | speed | `-O2 --opt-code-speed` | serial-out | pass | 4246 | 81657 | 539 | 71 | 943 | 5.2 | pass |
-| sccz80 | z80 | speed | `-O2 --opt-code-speed` | lib-strlen | pass | 5518 | 11219 | 36 | 61 | 933 | 49.2 | pass |
-| sccz80 | z80 | aggressive | `-O3 --opt-code-speed` | byte-sum | pass | 6207 | 110665 | 28 | 112 | 984 | 5.6 | pass |
-| sccz80 | z80 | aggressive | `-O3 --opt-code-speed` | screen-copy | pass | 4288 | 113336 | 547 | 94 | 966 | 3.8 | pass |
-| sccz80 | z80 | aggressive | `-O3 --opt-code-speed` | serial-out | pass | 4246 | 81657 | 539 | 71 | 943 | 5.2 | pass |
-| sccz80 | z80 | aggressive | `-O3 --opt-code-speed` | lib-strlen | pass | 5518 | 11219 | 36 | 61 | 933 | 49.2 | pass |
-| sccz80 | 8080 | minsize | `-O3` | byte-sum | pass | 6950 | 169543 | 30 | 95 | 956 | 31.6 | pass |
-| sccz80 | 8080 | minsize | `-O3` | screen-copy | pass | 9898 | 152457 | 29 | 73 | 934 | 39.7 | pass |
-| sccz80 | 8080 | minsize | `-O3` | serial-out | pass | 9350 | 105207 | 16 | 55 | 916 | 29.1 | pass |
-| sccz80 | 8080 | minsize | `-O3` | lib-strlen | pass | 10510 | 10844 | 22 | 43 | 904 | 51.2 | pass |
-| sccz80 | 8080 | size | `-O2` | byte-sum | pass | 6950 | 164356 | 30 | 96 | 957 | 31.3 | pass |
-| sccz80 | 8080 | size | `-O2` | screen-copy | pass | 9898 | 152447 | 29 | 74 | 935 | 39.2 | pass |
-| sccz80 | 8080 | size | `-O2` | serial-out | pass | 9350 | 105207 | 16 | 55 | 916 | 29.1 | pass |
-| sccz80 | 8080 | size | `-O2` | lib-strlen | pass | 10510 | 10844 | 22 | 43 | 904 | 51.2 | pass |
-| sccz80 | 8080 | speed | `-O2 --opt-code-speed` | byte-sum | pass | 6950 | 117815 | 30 | 118 | 979 | 5.9 | pass |
-| sccz80 | 8080 | speed | `-O2 --opt-code-speed` | screen-copy | pass | 4807 | 110117 | 738 | 94 | 955 | 4.4 | pass |
-| sccz80 | 8080 | speed | `-O2 --opt-code-speed` | serial-out | pass | 5410 | 79179 | 960 | 71 | 932 | 6.8 | pass |
-| sccz80 | 8080 | speed | `-O2 --opt-code-speed` | lib-strlen | pass | 5750 | 10724 | 1312 | 61 | 922 | 53.6 | pass |
-| sccz80 | 8080 | aggressive | `-O3 --opt-code-speed` | byte-sum | pass | 6950 | 117815 | 30 | 118 | 979 | 5.9 | pass |
-| sccz80 | 8080 | aggressive | `-O3 --opt-code-speed` | screen-copy | pass | 4807 | 110117 | 738 | 94 | 955 | 4.4 | pass |
-| sccz80 | 8080 | aggressive | `-O3 --opt-code-speed` | serial-out | pass | 5410 | 79179 | 960 | 71 | 932 | 6.8 | pass |
-| sccz80 | 8080 | aggressive | `-O3 --opt-code-speed` | lib-strlen | pass | 5750 | 10724 | 1312 | 61 | 922 | 53.6 | pass |
-| sccz80 | 8085 | minsize | `-O3` | byte-sum | pass | 6445 | 78461 | 25 | 82 | 943 | 30.5 | pass |
-| sccz80 | 8085 | minsize | `-O3` | screen-copy | pass | 9147 | 75723 | 24 | 62 | 923 | 38.7 | pass |
-| sccz80 | 8085 | minsize | `-O3` | serial-out | pass | 8860 | 55855 | 16 | 44 | 905 | 36.4 | pass |
-| sccz80 | 8085 | minsize | `-O3` | lib-strlen | pass | 10193 | 10344 | 16 | 37 | 898 | 43.2 | pass |
-| sccz80 | 8085 | size | `-O2` | byte-sum | pass | 6445 | 78461 | 25 | 82 | 943 | 30.5 | pass |
-| sccz80 | 8085 | size | `-O2` | screen-copy | pass | 9147 | 75723 | 24 | 62 | 923 | 38.7 | pass |
-| sccz80 | 8085 | size | `-O2` | serial-out | pass | 8860 | 55855 | 16 | 44 | 905 | 36.4 | pass |
-| sccz80 | 8085 | size | `-O2` | lib-strlen | pass | 10193 | 10344 | 16 | 37 | 898 | 43.2 | pass |
-| sccz80 | 8085 | speed | `-O2 --opt-code-speed` | byte-sum | pass | 6445 | 78461 | 25 | 82 | 943 | 8.2 | pass |
-| sccz80 | 8085 | speed | `-O2 --opt-code-speed` | screen-copy | pass | 4434 | 75723 | 576 | 62 | 923 | 5.9 | pass |
-| sccz80 | 8085 | speed | `-O2 --opt-code-speed` | serial-out | pass | 5170 | 55855 | 960 | 44 | 905 | 9.3 | pass |
-| sccz80 | 8085 | speed | `-O2 --opt-code-speed` | lib-strlen | pass | 4755 | 10344 | 1307 | 37 | 898 | 46.0 | pass |
-| sccz80 | 8085 | aggressive | `-O3 --opt-code-speed` | byte-sum | pass | 6445 | 78461 | 25 | 82 | 943 | 8.2 | pass |
-| sccz80 | 8085 | aggressive | `-O3 --opt-code-speed` | screen-copy | pass | 4434 | 75723 | 576 | 62 | 923 | 5.9 | pass |
-| sccz80 | 8085 | aggressive | `-O3 --opt-code-speed` | serial-out | pass | 5170 | 55855 | 960 | 44 | 905 | 9.3 | pass |
-| sccz80 | 8085 | aggressive | `-O3 --opt-code-speed` | lib-strlen | pass | 4755 | 10344 | 1307 | 37 | 898 | 46.0 | pass |
-| 80cc | z80 | minsize | `-O2 --opt-code-size` | byte-sum | pass | 6207 | 24528 | 28 | 61 | 933 | 45.9 | pass |
-| 80cc | z80 | minsize | `-O2 --opt-code-size` | screen-copy | pass | 5447 | 21252 | 22 | 65 | 937 | 33.8 | pass |
-| 80cc | z80 | minsize | `-O2 --opt-code-size` | serial-out | pass | 8850 | 21193 | 14 | 38 | 910 | 36.8 | pass |
-| 80cc | z80 | minsize | `-O2 --opt-code-size` | lib-strlen | pass | 11007 | 11031 | 22 | 28 | 900 | 78.6 | pass |
-| 80cc | z80 | size | `-O2` | byte-sum | pass | 6207 | 23966 | 28 | 70 | 942 | 40.0 | pass |
-| 80cc | z80 | size | `-O2` | screen-copy | pass | 5447 | 13365 | 22 | 67 | 939 | 32.8 | pass |
-| 80cc | z80 | size | `-O2` | serial-out | pass | 8850 | 20631 | 14 | 47 | 919 | 29.8 | pass |
-| 80cc | z80 | size | `-O2` | lib-strlen | pass | 11007 | 11004 | 22 | 33 | 905 | 66.7 | pass |
-| 80cc | z80 | speed | `-O2 -fframe-pointer` | byte-sum | pass | 6207 | 23966 | 28 | 70 | 942 | 25.9 | pass |
-| 80cc | z80 | speed | `-O2 -fframe-pointer` | screen-copy | pass | 4288 | 13365 | 547 | 67 | 939 | 32.1 | pass |
-| 80cc | z80 | speed | `-O2 -fframe-pointer` | serial-out | pass | 4246 | 20631 | 539 | 47 | 919 | 20.6 | pass |
-| 80cc | z80 | speed | `-O2 -fframe-pointer` | lib-strlen | pass | 5518 | 11004 | 36 | 33 | 905 | 50.1 | pass |
-| 80cc | z80 | aggressive | `-O3 -fframe-pointer` | byte-sum | pass | 6207 | 23966 | 28 | 70 | 942 | 25.9 | pass |
-| 80cc | z80 | aggressive | `-O3 -fframe-pointer` | screen-copy | pass | 4288 | 13365 | 547 | 67 | 939 | 32.1 | pass |
-| 80cc | z80 | aggressive | `-O3 -fframe-pointer` | serial-out | pass | 4246 | 20631 | 539 | 47 | 919 | 20.6 | pass |
-| 80cc | z80 | aggressive | `-O3 -fframe-pointer` | lib-strlen | pass | 5518 | 11004 | 36 | 33 | 905 | 50.1 | pass |
-| 80cc | 8080 | minsize | `-O2 --opt-code-size` | byte-sum | pass | 6950 | 24029 | 30 | 63 | 924 | 47.6 | pass |
-| 80cc | 8080 | minsize | `-O2 --opt-code-size` | screen-copy | pass | 9898 | 21141 | 29 | 72 | 933 | 40.3 | pass |
-| 80cc | 8080 | minsize | `-O2 --opt-code-size` | serial-out | pass | 9350 | 20946 | 16 | 40 | 901 | 40.0 | pass |
-| 80cc | 8080 | minsize | `-O2 --opt-code-size` | lib-strlen | pass | 10510 | 10541 | 22 | 28 | 889 | 78.6 | pass |
-| 80cc | 8080 | size | `-O2` | byte-sum | pass | 6950 | 23960 | 30 | 70 | 931 | 42.9 | pass |
-| 80cc | 8080 | size | `-O2` | screen-copy | pass | 9898 | 13358 | 29 | 67 | 928 | 43.3 | pass |
-| 80cc | 8080 | size | `-O2` | serial-out | pass | 9350 | 20877 | 16 | 47 | 908 | 34.0 | pass |
-| 80cc | 8080 | size | `-O2` | lib-strlen | pass | 10510 | 10514 | 22 | 33 | 894 | 66.7 | pass |
-| 80cc | 8080 | speed | `-O2` | byte-sum | pass | 6950 | 23960 | 30 | 70 | 931 | 29.0 | pass |
-| 80cc | 8080 | speed | `-O2` | screen-copy | pass | 4807 | 13358 | 738 | 67 | 928 | 36.0 | pass |
-| 80cc | 8080 | speed | `-O2` | serial-out | pass | 5410 | 20877 | 960 | 47 | 908 | 25.9 | pass |
-| 80cc | 8080 | speed | `-O2` | lib-strlen | pass | 5750 | 10514 | 1312 | 33 | 894 | 54.7 | pass |
-| 80cc | 8080 | aggressive | `-O3` | byte-sum | pass | 6950 | 23960 | 30 | 70 | 931 | 29.0 | pass |
-| 80cc | 8080 | aggressive | `-O3` | screen-copy | pass | 4807 | 13358 | 738 | 67 | 928 | 36.0 | pass |
-| 80cc | 8080 | aggressive | `-O3` | serial-out | pass | 5410 | 20877 | 960 | 47 | 908 | 25.9 | pass |
-| 80cc | 8080 | aggressive | `-O3` | lib-strlen | pass | 5750 | 10514 | 1312 | 33 | 894 | 54.7 | pass |
-| 80cc | 8085 | minsize | `-O2 --opt-code-size` | byte-sum | pass | 6445 | 22441 | 25 | 56 | 917 | 44.6 | pass |
-| 80cc | 8085 | minsize | `-O2 --opt-code-size` | screen-copy | pass | 9147 | 18771 | 24 | 57 | 918 | 42.1 | pass |
-| 80cc | 8085 | minsize | `-O2 --opt-code-size` | serial-out | pass | 8860 | 20605 | 16 | 39 | 900 | 41.0 | pass |
-| 80cc | 8085 | minsize | `-O2 --opt-code-size` | lib-strlen | pass | 10193 | 10241 | 16 | 27 | 888 | 59.3 | pass |
-| 80cc | 8085 | size | `-O2` | byte-sum | pass | 6445 | 22441 | 25 | 56 | 917 | 44.6 | pass |
-| 80cc | 8085 | size | `-O2` | screen-copy | pass | 9147 | 13315 | 24 | 55 | 916 | 43.6 | pass |
-| 80cc | 8085 | size | `-O2` | serial-out | pass | 8860 | 20605 | 16 | 39 | 900 | 41.0 | pass |
-| 80cc | 8085 | size | `-O2` | lib-strlen | pass | 10193 | 10241 | 16 | 27 | 888 | 59.3 | pass |
-| 80cc | 8085 | speed | `-O2` | byte-sum | pass | 6445 | 22441 | 25 | 56 | 917 | 28.7 | pass |
-| 80cc | 8085 | speed | `-O2` | screen-copy | pass | 4434 | 13315 | 576 | 55 | 916 | 33.3 | pass |
-| 80cc | 8085 | speed | `-O2` | serial-out | pass | 5170 | 20605 | 960 | 39 | 900 | 25.1 | pass |
-| 80cc | 8085 | speed | `-O2` | lib-strlen | pass | 4755 | 10241 | 1307 | 27 | 888 | 46.4 | pass |
-| 80cc | 8085 | aggressive | `-O3` | byte-sum | pass | 6445 | 22441 | 25 | 56 | 917 | 28.7 | pass |
-| 80cc | 8085 | aggressive | `-O3` | screen-copy | pass | 4434 | 13315 | 576 | 55 | 916 | 33.3 | pass |
-| 80cc | 8085 | aggressive | `-O3` | serial-out | pass | 5170 | 20605 | 960 | 39 | 900 | 25.1 | pass |
-| 80cc | 8085 | aggressive | `-O3` | lib-strlen | pass | 4755 | 10241 | 1307 | 27 | 888 | 46.4 | pass |
-| zsdcc | z80 | minsize | `-SO3 --max-allocs-per-node200000 --opt-code-size` | byte-sum | pass | 6207 | 33713 | 28 | 40 | 912 | 70.0 | pass |
-| zsdcc | z80 | minsize | `-SO3 --max-allocs-per-node200000 --opt-code-size` | screen-copy | pass | 5447 | 46567 | 22 | 47 | 919 | 46.8 | pass |
-| zsdcc | z80 | minsize | `-SO3 --max-allocs-per-node200000 --opt-code-size` | serial-out | pass | 8892 | 34405 | 17 | 32 | 904 | 53.1 | pass |
-| zsdcc | z80 | minsize | `-SO3 --max-allocs-per-node200000 --opt-code-size` | lib-strlen | pass | 10961 | 11061 | 19 | 28 | 900 | 67.9 | pass |
-| zsdcc | z80 | size | `-SO2 --max-allocs-per-node200000 --opt-code-size` | byte-sum | pass | 6207 | 33716 | 28 | 41 | 913 | 68.3 | pass |
-| zsdcc | z80 | size | `-SO2 --max-allocs-per-node200000 --opt-code-size` | screen-copy | pass | 5447 | 46852 | 22 | 55 | 927 | 40.0 | pass |
-| zsdcc | z80 | size | `-SO2 --max-allocs-per-node200000 --opt-code-size` | serial-out | pass | 8892 | 34405 | 17 | 32 | 904 | 53.1 | pass |
-| zsdcc | z80 | size | `-SO2 --max-allocs-per-node200000 --opt-code-size` | lib-strlen | pass | 10961 | 11061 | 19 | 28 | 900 | 67.9 | pass |
-| zsdcc | z80 | speed | `-SO2 --max-allocs-per-node200000 --opt-code-speed` | byte-sum | pass | 6207 | 33666 | 28 | 46 | 918 | 18.4 | pass |
-| zsdcc | z80 | speed | `-SO2 --max-allocs-per-node200000 --opt-code-speed` | screen-copy | pass | 4288 | 46802 | 547 | 61 | 933 | 9.2 | pass |
-| zsdcc | z80 | speed | `-SO2 --max-allocs-per-node200000 --opt-code-speed` | serial-out | pass | 4292 | 34355 | 543 | 37 | 909 | 12.5 | pass |
-| zsdcc | z80 | speed | `-SO2 --max-allocs-per-node200000 --opt-code-speed` | lib-strlen | pass | 5518 | 11011 | 36 | 33 | 905 | 50.1 | pass |
-| zsdcc | z80 | aggressive | `-SO3 --max-allocs-per-node200000 --opt-code-speed` | byte-sum | pass | 6207 | 33663 | 28 | 45 | 917 | 18.4 | pass |
-| zsdcc | z80 | aggressive | `-SO3 --max-allocs-per-node200000 --opt-code-speed` | screen-copy | pass | 4288 | 46517 | 547 | 53 | 925 | 9.2 | pass |
-| zsdcc | z80 | aggressive | `-SO3 --max-allocs-per-node200000 --opt-code-speed` | serial-out | pass | 4292 | 34355 | 543 | 37 | 909 | 12.5 | pass |
-| zsdcc | z80 | aggressive | `-SO3 --max-allocs-per-node200000 --opt-code-speed` | lib-strlen | pass | 5518 | 11011 | 36 | 33 | 905 | 50.1 | pass |
+| sccz80 | z80 | minsize | `-O3` | byte-sum | pass | 6207 | 144366 | 28 | 93 | 1150 | 30.1 | pass |
+| sccz80 | z80 | minsize | `-O3` | screen-copy | pass | 5447 | 157162 | 22 | 73 | 1130 | 30.1 | pass |
+| sccz80 | z80 | minsize | `-O3` | serial-out | pass | 8850 | 108675 | 14 | 55 | 1112 | 25.5 | pass |
+| sccz80 | z80 | minsize | `-O3` | lib-strlen | pass | 11007 | 11341 | 22 | 43 | 1100 | 51.2 | pass |
+| sccz80 | z80 | minsize | `-O3` | isort | pass | 2278966 | 6462026 | 299 | 695 | 1852 | 43.0 | pass |
+| sccz80 | z80 | minsize | `-O3` | huffman | pass | 225901 | 1346032 | 188 | 524 | 1583 | 35.9 | pass |
+| sccz80 | z80 | minsize | `-O3` | rle | pass | 30434 | 267766 | 75 | 250 | 1565 | 30.0 | pass |
+| sccz80 | z80 | size | `-O2` | byte-sum | pass | 6207 | 144366 | 28 | 93 | 1150 | 30.1 | pass |
+| sccz80 | z80 | size | `-O2` | screen-copy | pass | 5447 | 157150 | 22 | 74 | 1131 | 29.7 | pass |
+| sccz80 | z80 | size | `-O2` | serial-out | pass | 8850 | 108675 | 14 | 55 | 1112 | 25.5 | pass |
+| sccz80 | z80 | size | `-O2` | lib-strlen | pass | 11007 | 11341 | 22 | 43 | 1100 | 51.2 | pass |
+| sccz80 | z80 | size | `-O2` | isort | pass | 2278966 | 6462014 | 299 | 696 | 1853 | 43.0 | pass |
+| sccz80 | z80 | size | `-O2` | huffman | pass | 225901 | 1346020 | 188 | 525 | 1584 | 35.8 | pass |
+| sccz80 | z80 | size | `-O2` | rle | pass | 30434 | 269459 | 75 | 255 | 1570 | 29.4 | pass |
+| sccz80 | z80 | speed | `-O2 --opt-code-speed` | byte-sum | pass | 6207 | 110665 | 28 | 112 | 1169 | 5.6 | pass |
+| sccz80 | z80 | speed | `-O2 --opt-code-speed` | screen-copy | pass | 4288 | 113336 | 547 | 94 | 1151 | 3.8 | pass |
+| sccz80 | z80 | speed | `-O2 --opt-code-speed` | serial-out | pass | 4246 | 81657 | 539 | 71 | 1128 | 5.2 | pass |
+| sccz80 | z80 | speed | `-O2 --opt-code-speed` | lib-strlen | pass | 5518 | 11219 | 36 | 61 | 1118 | 49.2 | pass |
+| sccz80 | z80 | speed | `-O2 --opt-code-speed` | isort | pass | 2278966 | 6394372 | 299 | 814 | 1971 | 35.6 | pass |
+| sccz80 | z80 | speed | `-O2 --opt-code-speed` | huffman | pass | 225901 | 1117726 | 188 | 613 | 1672 | 20.2 | pass |
+| sccz80 | z80 | speed | `-O2 --opt-code-speed` | rle | pass | 30434 | 218256 | 75 | 316 | 1631 | 13.9 | pass |
+| sccz80 | z80 | aggressive | `-O3 --opt-code-speed` | byte-sum | pass | 6207 | 110665 | 28 | 112 | 1169 | 5.6 | pass |
+| sccz80 | z80 | aggressive | `-O3 --opt-code-speed` | screen-copy | pass | 4288 | 113336 | 547 | 94 | 1151 | 3.8 | pass |
+| sccz80 | z80 | aggressive | `-O3 --opt-code-speed` | serial-out | pass | 4246 | 81657 | 539 | 71 | 1128 | 5.2 | pass |
+| sccz80 | z80 | aggressive | `-O3 --opt-code-speed` | lib-strlen | pass | 5518 | 11219 | 36 | 61 | 1118 | 49.2 | pass |
+| sccz80 | z80 | aggressive | `-O3 --opt-code-speed` | isort | pass | 2278966 | 6394372 | 299 | 814 | 1971 | 35.6 | pass |
+| sccz80 | z80 | aggressive | `-O3 --opt-code-speed` | huffman | pass | 225901 | 1117726 | 188 | 613 | 1672 | 20.2 | pass |
+| sccz80 | z80 | aggressive | `-O3 --opt-code-speed` | rle | pass | 30434 | 216527 | 75 | 314 | 1629 | 14.1 | pass |
+| sccz80 | 8080 | minsize | `-O3` | byte-sum | pass | 6950 | 169543 | 30 | 95 | 1129 | 31.6 | pass |
+| sccz80 | 8080 | minsize | `-O3` | screen-copy | pass | 9898 | 152457 | 29 | 73 | 1107 | 39.7 | pass |
+| sccz80 | 8080 | minsize | `-O3` | serial-out | pass | 9350 | 105207 | 16 | 55 | 1089 | 29.1 | pass |
+| sccz80 | 8080 | minsize | `-O3` | lib-strlen | pass | 10510 | 10844 | 22 | 43 | 1077 | 51.2 | pass |
+| sccz80 | 8080 | minsize | `-O3` | isort | pass | 2280143 | 6410062 | 299 | 698 | 1832 | 42.8 | pass |
+| sccz80 | 8080 | minsize | `-O3` | huffman | pass | 242104 | 1429350 | 189 | 528 | 1564 | 35.8 | pass |
+| sccz80 | 8080 | minsize | `-O3` | rle | pass | 32130 | 282864 | 75 | 249 | 1541 | 30.1 | pass |
+| sccz80 | 8080 | size | `-O2` | byte-sum | pass | 6950 | 164356 | 30 | 96 | 1130 | 31.3 | pass |
+| sccz80 | 8080 | size | `-O2` | screen-copy | pass | 9898 | 152447 | 29 | 74 | 1108 | 39.2 | pass |
+| sccz80 | 8080 | size | `-O2` | serial-out | pass | 9350 | 105207 | 16 | 55 | 1089 | 29.1 | pass |
+| sccz80 | 8080 | size | `-O2` | lib-strlen | pass | 10510 | 10844 | 22 | 43 | 1077 | 51.2 | pass |
+| sccz80 | 8080 | size | `-O2` | isort | pass | 2280143 | 6410052 | 299 | 699 | 1833 | 42.8 | pass |
+| sccz80 | 8080 | size | `-O2` | huffman | pass | 242104 | 1426850 | 189 | 531 | 1567 | 35.6 | pass |
+| sccz80 | 8080 | size | `-O2` | rle | pass | 32130 | 282083 | 75 | 255 | 1547 | 29.4 | pass |
+| sccz80 | 8080 | speed | `-O2 --opt-code-speed` | byte-sum | pass | 6950 | 117815 | 30 | 118 | 1152 | 5.9 | pass |
+| sccz80 | 8080 | speed | `-O2 --opt-code-speed` | screen-copy | pass | 4807 | 110117 | 738 | 94 | 1128 | 4.4 | pass |
+| sccz80 | 8080 | speed | `-O2 --opt-code-speed` | serial-out | pass | 5410 | 79179 | 960 | 71 | 1105 | 6.8 | pass |
+| sccz80 | 8080 | speed | `-O2 --opt-code-speed` | lib-strlen | pass | 5750 | 10724 | 1312 | 61 | 1095 | 53.6 | pass |
+| sccz80 | 8080 | speed | `-O2 --opt-code-speed` | isort | pass | 2280143 | 6343373 | 299 | 817 | 1951 | 35.9 | pass |
+| sccz80 | 8080 | speed | `-O2 --opt-code-speed` | huffman | pass | 242104 | 1196029 | 189 | 620 | 1656 | 20.2 | pass |
+| sccz80 | 8080 | speed | `-O2 --opt-code-speed` | rle | pass | 32130 | 216444 | 75 | 321 | 1613 | 14.8 | pass |
+| sccz80 | 8080 | aggressive | `-O3 --opt-code-speed` | byte-sum | pass | 6950 | 117815 | 30 | 118 | 1152 | 5.9 | pass |
+| sccz80 | 8080 | aggressive | `-O3 --opt-code-speed` | screen-copy | pass | 4807 | 110117 | 738 | 94 | 1128 | 4.4 | pass |
+| sccz80 | 8080 | aggressive | `-O3 --opt-code-speed` | serial-out | pass | 5410 | 79179 | 960 | 71 | 1105 | 6.8 | pass |
+| sccz80 | 8080 | aggressive | `-O3 --opt-code-speed` | lib-strlen | pass | 5750 | 10724 | 1312 | 61 | 1095 | 53.6 | pass |
+| sccz80 | 8080 | aggressive | `-O3 --opt-code-speed` | isort | pass | 2280143 | 6343373 | 299 | 817 | 1951 | 35.9 | pass |
+| sccz80 | 8080 | aggressive | `-O3 --opt-code-speed` | huffman | pass | 242104 | 1196029 | 189 | 620 | 1656 | 20.2 | pass |
+| sccz80 | 8080 | aggressive | `-O3 --opt-code-speed` | rle | pass | 32130 | 214715 | 75 | 319 | 1611 | 15.0 | pass |
+| sccz80 | 8085 | minsize | `-O3` | byte-sum | pass | 6445 | 78461 | 25 | 82 | 1154 | 30.5 | pass |
+| sccz80 | 8085 | minsize | `-O3` | screen-copy | pass | 9147 | 75723 | 24 | 62 | 1134 | 38.7 | pass |
+| sccz80 | 8085 | minsize | `-O3` | serial-out | pass | 8860 | 55855 | 16 | 44 | 1116 | 36.4 | pass |
+| sccz80 | 8085 | minsize | `-O3` | lib-strlen | pass | 10193 | 10344 | 16 | 37 | 1109 | 43.2 | pass |
+| sccz80 | 8085 | minsize | `-O3` | isort | pass | 2271809 | 5628110 | 294 | 672 | 1844 | 43.8 | pass |
+| sccz80 | 8085 | minsize | `-O3` | huffman | pass | 227306 | 925858 | 184 | 486 | 1560 | 37.9 | pass |
+| sccz80 | 8085 | minsize | `-O3` | rle | pass | 29236 | 180028 | 70 | 228 | 1558 | 30.7 | pass |
+| sccz80 | 8085 | size | `-O2` | byte-sum | pass | 6445 | 78461 | 25 | 82 | 1154 | 30.5 | pass |
+| sccz80 | 8085 | size | `-O2` | screen-copy | pass | 9147 | 75723 | 24 | 62 | 1134 | 38.7 | pass |
+| sccz80 | 8085 | size | `-O2` | serial-out | pass | 8860 | 55855 | 16 | 44 | 1116 | 36.4 | pass |
+| sccz80 | 8085 | size | `-O2` | lib-strlen | pass | 10193 | 10344 | 16 | 37 | 1109 | 43.2 | pass |
+| sccz80 | 8085 | size | `-O2` | isort | pass | 2271809 | 5628110 | 294 | 672 | 1844 | 43.8 | pass |
+| sccz80 | 8085 | size | `-O2` | huffman | pass | 227306 | 925858 | 184 | 486 | 1560 | 37.9 | pass |
+| sccz80 | 8085 | size | `-O2` | rle | pass | 29236 | 181757 | 70 | 230 | 1560 | 30.4 | pass |
+| sccz80 | 8085 | speed | `-O2 --opt-code-speed` | byte-sum | pass | 6445 | 78461 | 25 | 82 | 1154 | 8.2 | pass |
+| sccz80 | 8085 | speed | `-O2 --opt-code-speed` | screen-copy | pass | 4434 | 75723 | 576 | 62 | 1134 | 5.9 | pass |
+| sccz80 | 8085 | speed | `-O2 --opt-code-speed` | serial-out | pass | 5170 | 55855 | 960 | 44 | 1116 | 9.3 | pass |
+| sccz80 | 8085 | speed | `-O2 --opt-code-speed` | lib-strlen | pass | 4755 | 10344 | 1307 | 37 | 1109 | 46.0 | pass |
+| sccz80 | 8085 | speed | `-O2 --opt-code-speed` | isort | pass | 2271809 | 5628110 | 294 | 672 | 1844 | 40.4 | pass |
+| sccz80 | 8085 | speed | `-O2 --opt-code-speed` | huffman | pass | 227306 | 924514 | 184 | 484 | 1558 | 24.6 | pass |
+| sccz80 | 8085 | speed | `-O2 --opt-code-speed` | rle | pass | 29236 | 175380 | 70 | 234 | 1564 | 16.7 | pass |
+| sccz80 | 8085 | aggressive | `-O3 --opt-code-speed` | byte-sum | pass | 6445 | 78461 | 25 | 82 | 1154 | 8.2 | pass |
+| sccz80 | 8085 | aggressive | `-O3 --opt-code-speed` | screen-copy | pass | 4434 | 75723 | 576 | 62 | 1134 | 5.9 | pass |
+| sccz80 | 8085 | aggressive | `-O3 --opt-code-speed` | serial-out | pass | 5170 | 55855 | 960 | 44 | 1116 | 9.3 | pass |
+| sccz80 | 8085 | aggressive | `-O3 --opt-code-speed` | lib-strlen | pass | 4755 | 10344 | 1307 | 37 | 1109 | 46.0 | pass |
+| sccz80 | 8085 | aggressive | `-O3 --opt-code-speed` | isort | pass | 2271809 | 5628110 | 294 | 672 | 1844 | 40.4 | pass |
+| sccz80 | 8085 | aggressive | `-O3 --opt-code-speed` | huffman | pass | 227306 | 924514 | 184 | 484 | 1558 | 24.6 | pass |
+| sccz80 | 8085 | aggressive | `-O3 --opt-code-speed` | rle | pass | 29236 | 173651 | 70 | 232 | 1562 | 16.8 | pass |
+| 80cc | z80 | minsize | `-O2 --opt-code-size` | byte-sum | pass | 6207 | 24528 | 28 | 61 | 1118 | 45.9 | pass |
+| 80cc | z80 | minsize | `-O2 --opt-code-size` | screen-copy | pass | 5447 | 21252 | 22 | 65 | 1122 | 33.8 | pass |
+| 80cc | z80 | minsize | `-O2 --opt-code-size` | serial-out | pass | 8850 | 21193 | 14 | 38 | 1095 | 36.8 | pass |
+| 80cc | z80 | minsize | `-O2 --opt-code-size` | lib-strlen | pass | 11007 | 11031 | 22 | 28 | 1085 | 78.6 | pass |
+| 80cc | z80 | minsize | `-O2 --opt-code-size` | isort | pass | 2278966 | 3809683 | 299 | 498 | 1655 | 60.0 | pass |
+| 80cc | z80 | minsize | `-O2 --opt-code-size` | huffman | pass | 225901 | 519517 | 188 | 364 | 1423 | 51.6 | pass |
+| 80cc | z80 | minsize | `-O2 --opt-code-size` | rle | pass | 30434 | 112860 | 75 | 192 | 1507 | 39.1 | pass |
+| 80cc | z80 | size | `-O2` | byte-sum | pass | 6207 | 23966 | 28 | 70 | 1127 | 40.0 | pass |
+| 80cc | z80 | size | `-O2` | screen-copy | pass | 5447 | 13365 | 22 | 67 | 1124 | 32.8 | pass |
+| 80cc | z80 | size | `-O2` | serial-out | pass | 8850 | 20631 | 14 | 47 | 1104 | 29.8 | pass |
+| 80cc | z80 | size | `-O2` | lib-strlen | pass | 11007 | 11004 | 22 | 33 | 1090 | 66.7 | pass |
+| 80cc | z80 | size | `-O2` | isort | pass | 2278966 | 3790205 | 299 | 502 | 1659 | 59.6 | pass |
+| 80cc | z80 | size | `-O2` | huffman | pass | 225901 | 515747 | 188 | 376 | 1435 | 50.0 | pass |
+| 80cc | z80 | size | `-O2` | rle | pass | 30434 | 109733 | 75 | 197 | 1512 | 38.1 | pass |
+| 80cc | z80 | speed | `-O2 -fframe-pointer` | byte-sum | pass | 6207 | 23966 | 28 | 70 | 1127 | 25.9 | pass |
+| 80cc | z80 | speed | `-O2 -fframe-pointer` | screen-copy | pass | 4288 | 13365 | 547 | 67 | 1124 | 32.1 | pass |
+| 80cc | z80 | speed | `-O2 -fframe-pointer` | serial-out | pass | 4246 | 20631 | 539 | 47 | 1104 | 20.6 | pass |
+| 80cc | z80 | speed | `-O2 -fframe-pointer` | lib-strlen | pass | 5518 | 11004 | 36 | 33 | 1090 | 50.1 | pass |
+| 80cc | z80 | speed | `-O2 -fframe-pointer` | isort | pass | 2278966 | 3790205 | 299 | 502 | 1659 | 60.1 | pass |
+| 80cc | z80 | speed | `-O2 -fframe-pointer` | huffman | pass | 225901 | 515747 | 188 | 376 | 1435 | 43.8 | pass |
+| 80cc | z80 | speed | `-O2 -fframe-pointer` | rle | pass | 30434 | 109733 | 75 | 197 | 1512 | 27.7 | pass |
+| 80cc | z80 | aggressive | `-O3 -fframe-pointer` | byte-sum | pass | 6207 | 23966 | 28 | 70 | 1127 | 25.9 | pass |
+| 80cc | z80 | aggressive | `-O3 -fframe-pointer` | screen-copy | pass | 4288 | 13365 | 547 | 67 | 1124 | 32.1 | pass |
+| 80cc | z80 | aggressive | `-O3 -fframe-pointer` | serial-out | pass | 4246 | 20631 | 539 | 47 | 1104 | 20.6 | pass |
+| 80cc | z80 | aggressive | `-O3 -fframe-pointer` | lib-strlen | pass | 5518 | 11004 | 36 | 33 | 1090 | 50.1 | pass |
+| 80cc | z80 | aggressive | `-O3 -fframe-pointer` | isort | pass | 2278966 | 3790205 | 299 | 502 | 1659 | 60.1 | pass |
+| 80cc | z80 | aggressive | `-O3 -fframe-pointer` | huffman | pass | 225901 | 515747 | 188 | 376 | 1435 | 43.8 | pass |
+| 80cc | z80 | aggressive | `-O3 -fframe-pointer` | rle | pass | 30434 | 109733 | 75 | 197 | 1512 | 27.7 | pass |
+| 80cc | 8080 | minsize | `-O2 --opt-code-size` | byte-sum | pass | 6950 | 24029 | 30 | 63 | 1097 | 47.6 | pass |
+| 80cc | 8080 | minsize | `-O2 --opt-code-size` | screen-copy | pass | 9898 | 21141 | 29 | 72 | 1106 | 40.3 | pass |
+| 80cc | 8080 | minsize | `-O2 --opt-code-size` | serial-out | pass | 9350 | 20946 | 16 | 40 | 1074 | 40.0 | pass |
+| 80cc | 8080 | minsize | `-O2 --opt-code-size` | lib-strlen | pass | 10510 | 10541 | 22 | 28 | 1062 | 78.6 | pass |
+| 80cc | 8080 | minsize | `-O2 --opt-code-size` | isort | pass | 2280143 | 4070807 | 299 | 548 | 1682 | 54.6 | pass |
+| 80cc | 8080 | minsize | `-O2 --opt-code-size` | huffman | pass | 242104 | 614769 | 189 | 477 | 1513 | 39.6 | pass |
+| 80cc | 8080 | minsize | `-O2 --opt-code-size` | rle | pass | 32130 | 118274 | 75 | 228 | 1520 | 32.9 | pass |
+| 80cc | 8080 | size | `-O2` | byte-sum | pass | 6950 | 23960 | 30 | 70 | 1104 | 42.9 | pass |
+| 80cc | 8080 | size | `-O2` | screen-copy | pass | 9898 | 13358 | 29 | 67 | 1101 | 43.3 | pass |
+| 80cc | 8080 | size | `-O2` | serial-out | pass | 9350 | 20877 | 16 | 47 | 1081 | 34.0 | pass |
+| 80cc | 8080 | size | `-O2` | lib-strlen | pass | 10510 | 10514 | 22 | 33 | 1067 | 66.7 | pass |
+| 80cc | 8080 | size | `-O2` | isort | pass | 2280143 | 4053809 | 299 | 571 | 1705 | 52.4 | pass |
+| 80cc | 8080 | size | `-O2` | huffman | pass | 242104 | 727291 | 189 | 593 | 1629 | 31.9 | pass |
+| 80cc | 8080 | size | `-O2` | rle | pass | 32130 | 118274 | 75 | 228 | 1520 | 32.9 | pass |
+| 80cc | 8080 | speed | `-O2` | byte-sum | pass | 6950 | 23960 | 30 | 70 | 1104 | 29.0 | pass |
+| 80cc | 8080 | speed | `-O2` | screen-copy | pass | 4807 | 13358 | 738 | 67 | 1101 | 36.0 | pass |
+| 80cc | 8080 | speed | `-O2` | serial-out | pass | 5410 | 20877 | 960 | 47 | 1081 | 25.9 | pass |
+| 80cc | 8080 | speed | `-O2` | lib-strlen | pass | 5750 | 10514 | 1312 | 33 | 1067 | 54.7 | pass |
+| 80cc | 8080 | speed | `-O2` | isort | pass | 2280143 | 4053809 | 299 | 571 | 1705 | 56.2 | pass |
+| 80cc | 8080 | speed | `-O2` | huffman | pass | 242104 | 727291 | 189 | 593 | 1629 | 33.3 | pass |
+| 80cc | 8080 | speed | `-O2` | rle | pass | 32130 | 118274 | 75 | 228 | 1520 | 27.2 | pass |
+| 80cc | 8080 | aggressive | `-O3` | byte-sum | pass | 6950 | 23960 | 30 | 70 | 1104 | 29.0 | pass |
+| 80cc | 8080 | aggressive | `-O3` | screen-copy | pass | 4807 | 13358 | 738 | 67 | 1101 | 36.0 | pass |
+| 80cc | 8080 | aggressive | `-O3` | serial-out | pass | 5410 | 20877 | 960 | 47 | 1081 | 25.9 | pass |
+| 80cc | 8080 | aggressive | `-O3` | lib-strlen | pass | 5750 | 10514 | 1312 | 33 | 1067 | 54.7 | pass |
+| 80cc | 8080 | aggressive | `-O3` | isort | pass | 2280143 | 4053809 | 299 | 571 | 1705 | 56.2 | pass |
+| 80cc | 8080 | aggressive | `-O3` | huffman | pass | 242104 | 727291 | 189 | 593 | 1629 | 33.3 | pass |
+| 80cc | 8080 | aggressive | `-O3` | rle | pass | 32130 | 118274 | 75 | 228 | 1520 | 27.2 | pass |
+| 80cc | 8085 | minsize | `-O2 --opt-code-size` | byte-sum | pass | 6445 | 22441 | 25 | 56 | 1128 | 44.6 | pass |
+| 80cc | 8085 | minsize | `-O2 --opt-code-size` | screen-copy | pass | 9147 | 18771 | 24 | 57 | 1129 | 42.1 | pass |
+| 80cc | 8085 | minsize | `-O2 --opt-code-size` | serial-out | pass | 8860 | 20605 | 16 | 39 | 1111 | 41.0 | pass |
+| 80cc | 8085 | minsize | `-O2 --opt-code-size` | lib-strlen | pass | 10193 | 10241 | 16 | 27 | 1099 | 59.3 | pass |
+| 80cc | 8085 | minsize | `-O2 --opt-code-size` | isort | pass | 2271809 | 3598952 | 294 | 479 | 1651 | 61.4 | pass |
+| 80cc | 8085 | minsize | `-O2 --opt-code-size` | huffman | pass | 227306 | 541739 | 184 | 384 | 1458 | 47.9 | pass |
+| 80cc | 8085 | minsize | `-O2 --opt-code-size` | rle | pass | 29236 | 110726 | 70 | 200 | 1530 | 35.0 | pass |
+| 80cc | 8085 | size | `-O2` | byte-sum | pass | 6445 | 22441 | 25 | 56 | 1128 | 44.6 | pass |
+| 80cc | 8085 | size | `-O2` | screen-copy | pass | 9147 | 13315 | 24 | 55 | 1127 | 43.6 | pass |
+| 80cc | 8085 | size | `-O2` | serial-out | pass | 8860 | 20605 | 16 | 39 | 1111 | 41.0 | pass |
+| 80cc | 8085 | size | `-O2` | lib-strlen | pass | 10193 | 10241 | 16 | 27 | 1099 | 59.3 | pass |
+| 80cc | 8085 | size | `-O2` | isort | pass | 2271809 | 3622448 | 294 | 481 | 1653 | 61.1 | pass |
+| 80cc | 8085 | size | `-O2` | huffman | pass | 227306 | 562096 | 184 | 414 | 1488 | 44.4 | pass |
+| 80cc | 8085 | size | `-O2` | rle | pass | 29236 | 110726 | 70 | 200 | 1530 | 35.0 | pass |
+| 80cc | 8085 | speed | `-O2` | byte-sum | pass | 6445 | 22441 | 25 | 56 | 1128 | 28.7 | pass |
+| 80cc | 8085 | speed | `-O2` | screen-copy | pass | 4434 | 13315 | 576 | 55 | 1127 | 33.3 | pass |
+| 80cc | 8085 | speed | `-O2` | serial-out | pass | 5170 | 20605 | 960 | 39 | 1111 | 25.1 | pass |
+| 80cc | 8085 | speed | `-O2` | lib-strlen | pass | 4755 | 10241 | 1307 | 27 | 1099 | 46.4 | pass |
+| 80cc | 8085 | speed | `-O2` | isort | pass | 2271809 | 3622448 | 294 | 481 | 1653 | 62.7 | pass |
+| 80cc | 8085 | speed | `-O2` | huffman | pass | 227306 | 562096 | 184 | 414 | 1488 | 40.4 | pass |
+| 80cc | 8085 | speed | `-O2` | rle | pass | 29236 | 110726 | 70 | 200 | 1530 | 26.4 | pass |
+| 80cc | 8085 | aggressive | `-O3` | byte-sum | pass | 6445 | 22441 | 25 | 56 | 1128 | 28.7 | pass |
+| 80cc | 8085 | aggressive | `-O3` | screen-copy | pass | 4434 | 13315 | 576 | 55 | 1127 | 33.3 | pass |
+| 80cc | 8085 | aggressive | `-O3` | serial-out | pass | 5170 | 20605 | 960 | 39 | 1111 | 25.1 | pass |
+| 80cc | 8085 | aggressive | `-O3` | lib-strlen | pass | 4755 | 10241 | 1307 | 27 | 1099 | 46.4 | pass |
+| 80cc | 8085 | aggressive | `-O3` | isort | pass | 2271809 | 3622448 | 294 | 481 | 1653 | 62.7 | pass |
+| 80cc | 8085 | aggressive | `-O3` | huffman | pass | 227306 | 562096 | 184 | 414 | 1488 | 40.4 | pass |
+| 80cc | 8085 | aggressive | `-O3` | rle | pass | 29236 | 110726 | 70 | 200 | 1530 | 26.4 | pass |
+| zsdcc | z80 | minsize | `-SO3 --max-allocs-per-node200000 --opt-code-size` | byte-sum | pass | 6207 | 33713 | 28 | 40 | 1097 | 70.0 | pass |
+| zsdcc | z80 | minsize | `-SO3 --max-allocs-per-node200000 --opt-code-size` | screen-copy | pass | 5447 | 46567 | 22 | 47 | 1104 | 46.8 | pass |
+| zsdcc | z80 | minsize | `-SO3 --max-allocs-per-node200000 --opt-code-size` | serial-out | pass | 8892 | 34405 | 17 | 32 | 1089 | 53.1 | pass |
+| zsdcc | z80 | minsize | `-SO3 --max-allocs-per-node200000 --opt-code-size` | lib-strlen | pass | 10961 | 11061 | 19 | 28 | 1085 | 67.9 | pass |
+| zsdcc | z80 | minsize | `-SO3 --max-allocs-per-node200000 --opt-code-size` | isort | pass | 2278966 | 5213186 | 299 | 510 | 1667 | 58.6 | pass |
+| zsdcc | z80 | minsize | `-SO3 --max-allocs-per-node200000 --opt-code-size` | huffman | pass | 225901 | 734105 | 188 | 420 | 1479 | 44.8 | pass |
+| zsdcc | z80 | minsize | `-SO3 --max-allocs-per-node200000 --opt-code-size` | rle | pass | 30434 | 196379 | 75 | 220 | 1535 | 34.1 | pass |
+| zsdcc | z80 | size | `-SO2 --max-allocs-per-node200000 --opt-code-size` | byte-sum | pass | 6207 | 33716 | 28 | 41 | 1098 | 68.3 | pass |
+| zsdcc | z80 | size | `-SO2 --max-allocs-per-node200000 --opt-code-size` | screen-copy | pass | 5447 | 46852 | 22 | 55 | 1112 | 40.0 | pass |
+| zsdcc | z80 | size | `-SO2 --max-allocs-per-node200000 --opt-code-size` | serial-out | pass | 8892 | 34405 | 17 | 32 | 1089 | 53.1 | pass |
+| zsdcc | z80 | size | `-SO2 --max-allocs-per-node200000 --opt-code-size` | lib-strlen | pass | 10961 | 11061 | 19 | 28 | 1085 | 67.9 | pass |
+| zsdcc | z80 | size | `-SO2 --max-allocs-per-node200000 --opt-code-size` | isort | pass | 2278966 | 5479558 | 299 | 513 | 1670 | 58.3 | pass |
+| zsdcc | z80 | size | `-SO2 --max-allocs-per-node200000 --opt-code-size` | huffman | pass | 225901 | 787190 | 188 | 418 | 1477 | 45.0 | pass |
+| zsdcc | z80 | size | `-SO2 --max-allocs-per-node200000 --opt-code-size` | rle | pass | 30434 | 202342 | 75 | 223 | 1538 | 33.6 | pass |
+| zsdcc | z80 | speed | `-SO2 --max-allocs-per-node200000 --opt-code-speed` | byte-sum | pass | 6207 | 33666 | 28 | 46 | 1103 | 18.4 | pass |
+| zsdcc | z80 | speed | `-SO2 --max-allocs-per-node200000 --opt-code-speed` | screen-copy | pass | 4288 | 46802 | 547 | 61 | 1118 | 9.2 | pass |
+| zsdcc | z80 | speed | `-SO2 --max-allocs-per-node200000 --opt-code-speed` | serial-out | pass | 4292 | 34355 | 543 | 37 | 1094 | 12.5 | pass |
+| zsdcc | z80 | speed | `-SO2 --max-allocs-per-node200000 --opt-code-speed` | lib-strlen | pass | 5518 | 11011 | 36 | 33 | 1090 | 50.1 | pass |
+| zsdcc | z80 | speed | `-SO2 --max-allocs-per-node200000 --opt-code-speed` | isort | pass | 2278966 | 4884022 | 299 | 541 | 1698 | 46.7 | pass |
+| zsdcc | z80 | speed | `-SO2 --max-allocs-per-node200000 --opt-code-speed` | huffman | pass | 225901 | 774790 | 188 | 428 | 1487 | 29.2 | pass |
+| zsdcc | z80 | speed | `-SO2 --max-allocs-per-node200000 --opt-code-speed` | rle | pass | 30434 | 168392 | 75 | 228 | 1543 | 18.1 | pass |
+| zsdcc | z80 | aggressive | `-SO3 --max-allocs-per-node200000 --opt-code-speed` | byte-sum | pass | 6207 | 33663 | 28 | 45 | 1102 | 18.4 | pass |
+| zsdcc | z80 | aggressive | `-SO3 --max-allocs-per-node200000 --opt-code-speed` | screen-copy | pass | 4288 | 46517 | 547 | 53 | 1110 | 9.2 | pass |
+| zsdcc | z80 | aggressive | `-SO3 --max-allocs-per-node200000 --opt-code-speed` | serial-out | pass | 4292 | 34355 | 543 | 37 | 1094 | 12.5 | pass |
+| zsdcc | z80 | aggressive | `-SO3 --max-allocs-per-node200000 --opt-code-speed` | lib-strlen | pass | 5518 | 11011 | 36 | 33 | 1090 | 50.1 | pass |
+| zsdcc | z80 | aggressive | `-SO3 --max-allocs-per-node200000 --opt-code-speed` | isort | pass | 2278966 | 4884022 | 299 | 541 | 1698 | 46.7 | pass |
+| zsdcc | z80 | aggressive | `-SO3 --max-allocs-per-node200000 --opt-code-speed` | huffman | pass | 225901 | 721705 | 188 | 430 | 1489 | 31.3 | pass |
+| zsdcc | z80 | aggressive | `-SO3 --max-allocs-per-node200000 --opt-code-speed` | rle | pass | 30434 | 165812 | 75 | 229 | 1544 | 18.4 | pass |
 | zsdcc | 8080 | minsize |  | - |  |  |  |  |  |  |  | absent: compiler does not target this CPU |
 | zsdcc | 8080 | size |  | - |  |  |  |  |  |  |  | absent: compiler does not target this CPU |
 | zsdcc | 8080 | speed |  | - |  |  |  |  |  |  |  | absent: compiler does not target this CPU |
@@ -214,22 +328,34 @@ Presets come from `compilers.toml` (the z80-bench table). `minsize` and `size` s
 | zsdcc | 8085 | size |  | - |  |  |  |  |  |  |  | absent: compiler does not target this CPU |
 | zsdcc | 8085 | speed |  | - |  |  |  |  |  |  |  | absent: compiler does not target this CPU |
 | zsdcc | 8085 | aggressive |  | - |  |  |  |  |  |  |  | absent: compiler does not target this CPU |
-| sdcc | z80 | minsize | `--opt-code-size --max-allocs-per-node 200000` | byte-sum | pass | 6160 | 33718 | 22 | 54 | 917 | 40.7 | pass |
-| sdcc | z80 | minsize | `--opt-code-size --max-allocs-per-node 200000` | screen-copy | pass | 5400 | 52657 | 16 | 53 | 916 | 30.2 | pass |
-| sdcc | z80 | minsize | `--opt-code-size --max-allocs-per-node 200000` | serial-out | pass | 8787 | 26937 | 12 | 35 | 898 | 34.3 | pass |
-| sdcc | z80 | minsize | `--opt-code-size --max-allocs-per-node 200000` | lib-strlen | pass | 10816 | 10874 | 12 | 22 | 885 | 54.5 | pass |
-| sdcc | z80 | size | `--opt-code-size --max-allocs-per-node 200000` | byte-sum | pass | 6160 | 33718 | 22 | 54 | 917 | 40.7 | pass |
-| sdcc | z80 | size | `--opt-code-size --max-allocs-per-node 200000` | screen-copy | pass | 5400 | 52657 | 16 | 53 | 916 | 30.2 | pass |
-| sdcc | z80 | size | `--opt-code-size --max-allocs-per-node 200000` | serial-out | pass | 8787 | 26937 | 12 | 35 | 898 | 34.3 | pass |
-| sdcc | z80 | size | `--opt-code-size --max-allocs-per-node 200000` | lib-strlen | pass | 10816 | 10874 | 12 | 22 | 885 | 54.5 | pass |
-| sdcc | z80 | speed | `--opt-code-speed --max-allocs-per-node 200000` | byte-sum | pass | 6160 | 33224 | 22 | 55 | 918 | 18.5 | pass |
-| sdcc | z80 | speed | `--opt-code-speed --max-allocs-per-node 200000` | screen-copy | pass | 4241 | 46292 | 541 | 60 | 923 | 9.2 | pass |
-| sdcc | z80 | speed | `--opt-code-speed --max-allocs-per-node 200000` | serial-out | pass | 4183 | 26443 | 537 | 36 | 899 | 15.8 | pass |
-| sdcc | z80 | speed | `--opt-code-speed --max-allocs-per-node 200000` | lib-strlen | pass | 5471 | 10874 | 30 | 22 | 885 | 50.3 | pass |
-| sdcc | z80 | aggressive | `--opt-code-speed --max-allocs-per-node 200000` | byte-sum | pass | 6160 | 33224 | 22 | 55 | 918 | 18.5 | pass |
-| sdcc | z80 | aggressive | `--opt-code-speed --max-allocs-per-node 200000` | screen-copy | pass | 4241 | 46292 | 541 | 60 | 923 | 9.2 | pass |
-| sdcc | z80 | aggressive | `--opt-code-speed --max-allocs-per-node 200000` | serial-out | pass | 4183 | 26443 | 537 | 36 | 899 | 15.8 | pass |
-| sdcc | z80 | aggressive | `--opt-code-speed --max-allocs-per-node 200000` | lib-strlen | pass | 5471 | 10874 | 30 | 22 | 885 | 50.3 | pass |
+| sdcc | z80 | minsize | `--opt-code-size --max-allocs-per-node 200000` | byte-sum | pass | 6160 | 33718 | 22 | 54 | 1102 | 40.7 | pass |
+| sdcc | z80 | minsize | `--opt-code-size --max-allocs-per-node 200000` | screen-copy | pass | 5400 | 52657 | 16 | 53 | 1101 | 30.2 | pass |
+| sdcc | z80 | minsize | `--opt-code-size --max-allocs-per-node 200000` | serial-out | pass | 8787 | 26937 | 12 | 35 | 1083 | 34.3 | pass |
+| sdcc | z80 | minsize | `--opt-code-size --max-allocs-per-node 200000` | lib-strlen | pass | 10816 | 10874 | 12 | 22 | 1070 | 54.5 | pass |
+| sdcc | z80 | minsize | `--opt-code-size --max-allocs-per-node 200000` | isort | pass | 2278919 | 3636523 | 293 | 446 | 1594 | 65.7 | pass |
+| sdcc | z80 | minsize | `--opt-code-size --max-allocs-per-node 200000` | huffman | pass | 225854 | 751218 | 182 | 420 | 1470 | 43.3 | pass |
+| sdcc | z80 | minsize | `--opt-code-size --max-allocs-per-node 200000` | rle | pass | 30387 | 161370 | 69 | 193 | 1499 | 35.8 | pass |
+| sdcc | z80 | size | `--opt-code-size --max-allocs-per-node 200000` | byte-sum | pass | 6160 | 33718 | 22 | 54 | 1102 | 40.7 | pass |
+| sdcc | z80 | size | `--opt-code-size --max-allocs-per-node 200000` | screen-copy | pass | 5400 | 52657 | 16 | 53 | 1101 | 30.2 | pass |
+| sdcc | z80 | size | `--opt-code-size --max-allocs-per-node 200000` | serial-out | pass | 8787 | 26937 | 12 | 35 | 1083 | 34.3 | pass |
+| sdcc | z80 | size | `--opt-code-size --max-allocs-per-node 200000` | lib-strlen | pass | 10816 | 10874 | 12 | 22 | 1070 | 54.5 | pass |
+| sdcc | z80 | size | `--opt-code-size --max-allocs-per-node 200000` | isort | pass | 2278919 | 3636523 | 293 | 446 | 1594 | 65.7 | pass |
+| sdcc | z80 | size | `--opt-code-size --max-allocs-per-node 200000` | huffman | pass | 225854 | 751218 | 182 | 420 | 1470 | 43.3 | pass |
+| sdcc | z80 | size | `--opt-code-size --max-allocs-per-node 200000` | rle | pass | 30387 | 161370 | 69 | 193 | 1499 | 35.8 | pass |
+| sdcc | z80 | speed | `--opt-code-speed --max-allocs-per-node 200000` | byte-sum | pass | 6160 | 33224 | 22 | 55 | 1103 | 18.5 | pass |
+| sdcc | z80 | speed | `--opt-code-speed --max-allocs-per-node 200000` | screen-copy | pass | 4241 | 46292 | 541 | 60 | 1108 | 9.2 | pass |
+| sdcc | z80 | speed | `--opt-code-speed --max-allocs-per-node 200000` | serial-out | pass | 4183 | 26443 | 537 | 36 | 1084 | 15.8 | pass |
+| sdcc | z80 | speed | `--opt-code-speed --max-allocs-per-node 200000` | lib-strlen | pass | 5471 | 10874 | 30 | 22 | 1070 | 50.3 | pass |
+| sdcc | z80 | speed | `--opt-code-speed --max-allocs-per-node 200000` | isort | pass | 2278919 | 3574697 | 293 | 456 | 1604 | 63.8 | pass |
+| sdcc | z80 | speed | `--opt-code-speed --max-allocs-per-node 200000` | huffman | pass | 225854 | 749362 | 182 | 424 | 1474 | 30.1 | pass |
+| sdcc | z80 | speed | `--opt-code-speed --max-allocs-per-node 200000` | rle | pass | 30387 | 145296 | 69 | 193 | 1499 | 20.9 | pass |
+| sdcc | z80 | aggressive | `--opt-code-speed --max-allocs-per-node 200000` | byte-sum | pass | 6160 | 33224 | 22 | 55 | 1103 | 18.5 | pass |
+| sdcc | z80 | aggressive | `--opt-code-speed --max-allocs-per-node 200000` | screen-copy | pass | 4241 | 46292 | 541 | 60 | 1108 | 9.2 | pass |
+| sdcc | z80 | aggressive | `--opt-code-speed --max-allocs-per-node 200000` | serial-out | pass | 4183 | 26443 | 537 | 36 | 1084 | 15.8 | pass |
+| sdcc | z80 | aggressive | `--opt-code-speed --max-allocs-per-node 200000` | lib-strlen | pass | 5471 | 10874 | 30 | 22 | 1070 | 50.3 | pass |
+| sdcc | z80 | aggressive | `--opt-code-speed --max-allocs-per-node 200000` | isort | pass | 2278919 | 3574697 | 293 | 456 | 1604 | 63.8 | pass |
+| sdcc | z80 | aggressive | `--opt-code-speed --max-allocs-per-node 200000` | huffman | pass | 225854 | 749362 | 182 | 424 | 1474 | 30.1 | pass |
+| sdcc | z80 | aggressive | `--opt-code-speed --max-allocs-per-node 200000` | rle | pass | 30387 | 145296 | 69 | 193 | 1499 | 20.9 | pass |
 | sdcc | 8080 | minsize |  | - |  |  |  |  |  |  |  | absent: compiler does not target this CPU |
 | sdcc | 8080 | size |  | - |  |  |  |  |  |  |  | absent: compiler does not target this CPU |
 | sdcc | 8080 | speed |  | - |  |  |  |  |  |  |  | absent: compiler does not target this CPU |
@@ -249,37 +375,37 @@ Presets come from `compilers.toml` (the z80-bench table). `minsize` and `size` s
 
 ## Slice index
 
-Geometric mean of the four task scores for the speed preset and the size preset. This is the slice index, not the 24-task base index from the proposal. Balanced is the geometric mean of those two indexes.
+Geometric mean of the seven task scores for the speed preset and the size preset. This is the slice index, not the 24-task base index from the proposal. Balanced is the geometric mean of those two indexes.
 
 | Compiler | CPU | Preset | Index | Note |
 | --- | --- | --- | --- | --- |
-| 80cc | 8080 | size | 45.3 | lowest serial-out 34.0 |
-| 80cc | 8080 | speed | 34.9 | lowest serial-out 25.9 |
-| 80cc | 8085 | size | 46.6 | lowest serial-out 41.0 |
-| 80cc | 8085 | speed | 32.5 | lowest serial-out 25.1 |
-| 80cc | z80 | size | 40.2 | lowest serial-out 29.8 |
-| 80cc | z80 | speed | 30.4 | lowest serial-out 20.6 |
-| sccz80 | 8080 | size | 36.8 | lowest serial-out 29.1 |
-| sccz80 | 8080 | speed | 9.9 | lowest screen-copy 4.4 |
-| sccz80 | 8085 | size | 36.9 | lowest byte-sum 30.5 |
-| sccz80 | 8085 | speed | 12.0 | lowest screen-copy 5.9 |
-| sccz80 | z80 | size | 32.9 | lowest serial-out 25.5 |
-| sccz80 | z80 | speed | 8.6 | lowest screen-copy 3.8 |
-| sdcc | z80 | size | 38.9 | lowest screen-copy 30.2 |
-| sdcc | z80 | speed | 19.2 | lowest screen-copy 9.2 |
-| zsdcc | z80 | size | 56.0 | lowest screen-copy 40.0 |
-| zsdcc | z80 | speed | 18.0 | lowest screen-copy 9.2 |
+| 80cc | 8080 | size | 42.0 | lowest huffman 31.9 |
+| 80cc | 8080 | speed | 35.8 | lowest serial-out 25.9 |
+| 80cc | 8085 | size | 46.2 | lowest rle 35.0 |
+| 80cc | 8085 | speed | 35.7 | lowest serial-out 25.1 |
+| 80cc | z80 | size | 43.5 | lowest serial-out 29.8 |
+| 80cc | z80 | speed | 34.9 | lowest serial-out 20.6 |
+| sccz80 | 8080 | size | 36.2 | lowest serial-out 29.1 |
+| sccz80 | 8080 | speed | 13.9 | lowest screen-copy 4.4 |
+| sccz80 | 8085 | size | 36.9 | lowest rle 30.4 |
+| sccz80 | 8085 | speed | 16.6 | lowest screen-copy 5.9 |
+| sccz80 | z80 | size | 34.0 | lowest serial-out 25.5 |
+| sccz80 | z80 | speed | 12.7 | lowest screen-copy 3.8 |
+| sdcc | z80 | size | 42.1 | lowest screen-copy 30.2 |
+| sdcc | z80 | speed | 24.6 | lowest screen-copy 9.2 |
+| zsdcc | z80 | size | 50.8 | lowest rle 33.6 |
+| zsdcc | z80 | speed | 22.2 | lowest screen-copy 9.2 |
 
 | Compiler | CPU | Balanced |
 | --- | --- | --- |
-| 80cc | 8080 | 39.7 |
-| 80cc | 8085 | 38.9 |
-| 80cc | z80 | 35.0 |
-| sccz80 | 8080 | 19.0 |
-| sccz80 | 8085 | 21.0 |
-| sccz80 | z80 | 16.8 |
-| sdcc | z80 | 27.3 |
-| zsdcc | z80 | 31.8 |
+| 80cc | 8080 | 38.8 |
+| 80cc | 8085 | 40.6 |
+| 80cc | z80 | 39.0 |
+| sccz80 | 8080 | 22.5 |
+| sccz80 | 8085 | 24.7 |
+| sccz80 | z80 | 20.8 |
+| sdcc | z80 | 32.2 |
+| zsdcc | z80 | 33.5 |
 
 ## Broken run
 
@@ -291,7 +417,7 @@ Score: 0.0
 
 ## Reference candidates reviewed
 
-Third review. Accepted sequences below passed both seeds on z88dk-ticks. This run has 128 measured cells and 24 absent rows (152 rows in the compiler table) and 0 failures. The second review's published baseline at n = 247 is the comparison point. `compilers.toml` was checked against the z80-bench preset copy and left unchanged: a tighter reference lowers compiler scores, and a compiler that beat one would be an oracle fault.
+Third review. Accepted sequences below passed both seeds on z88dk-ticks. This run has 224 measured cells and 24 absent rows (248 rows in the compiler table) and 0 failures. The second review's published baseline at n = 247 is the comparison point. `compilers.toml` was checked against the z80-bench preset copy and left unchanged: a tighter reference lowers compiler scores, and a compiler that beat one would be an oracle fault.
 
 Accepted, smallc at n = 247 unless another ABI is named. Ticks are the speed reference, then the size reference.
 
@@ -315,6 +441,16 @@ Rejected:
 ## Review delta
 
 Baseline is the second review at 586468b, n = 247 / 225. Same-length speed ticks, smallc: byte-sum z80 6727 -> 6207, 8080 6975 -> 6950, 8085 6979 -> 6445; screen-copy z80 5473 -> 4288, 8080 7355 -> 4807, 8085 7773 -> 4434; serial-out z80 5450 -> 4246, 8080 6831 -> 5410, 8085 6995 -> 5170; lib-strlen z80 5544 -> 5518, 8080 7369 -> 5750, 8085 6881 -> 4755. Size kernel bytes shrink where the entry or the call shrank (byte-sum z80 33 -> 28, serial-out z80 23 -> 14, lib-strlen zsdcc 28 -> 19, sdcc1 20 -> 12, 8085 smallc 22 -> 16). An intermediate 16-bit fix of the old quad shift added 8 to 10 T at n = 247 and was replaced by the chains above. Second-review slice indexes for scale: 80cc z80 size 49.9 speed 35.2, 8080 size 54.8 speed 43.8, 8085 size 67.0 speed 45.1; zsdcc z80 size 73.0 speed 20.8. This run's indexes are in the table above.
+
+## isort, Huffman and RLE
+
+The C is the stdcbench / libcvu function. `kernel()` fills runtime buffers and calls it. One sequence is both the speed reference and the size reference. The previous four-task report had 128 measured cells, 24 absent rows and 152 compiler-table rows. Absent rows are missing compilers and CPUs.
+
+isort is `spm_sort` of 20 `struct cvu_sprite` values, with the Coleco get/set clamp. The const `y_startpositions` tables are not linked. The kernel writes the sprite fields from the runtime page, writes the identity list, and runs the stdcbench update `n` times (`i % 20`, plus 30 when `i % 8 == 0`, plus 1, then the clamp). The checksum folds 40 bytes: 20 list indexes, then 20 Y values in sprite-index order. x, name and tag are stored with the struct. Huffman is `cvu_get_huffman_iterative`. The recursive walker is the same branches with a call and is not a measured task. The harness builds a 16-node tree in the Coleco node format; a 255-node tree does not fit the page. Symbol bytes and the bitstream stay LCG bytes. RLE is `cvu_get_rle`. The escape byte is loaded from src[0], where the harness writes `0x5A`. The stream takes the literal path and the escape-run path, and the count is never 0. Huffman and RLE are separate tasks so each measured kernel is one of those functions.
+
+Reference speed at n = 247, both seeds passing: isort z80 smallc 2278966 T / 299 bytes; 8080 smallc 2280143 T / 299 bytes; 8085 smallc 2271809 T / 294 bytes; z80 sdcc1 2278919 T / 293 bytes. huffman z80 smallc 225901 T / 188 bytes; 8080 smallc 242104 T / 189 bytes; 8085 smallc 227306 T / 184 bytes; z80 sdcc1 225854 T / 182 bytes. rle z80 smallc 30434 T / 75 bytes; 8080 smallc 32130 T / 75 bytes; 8085 smallc 29236 T / 70 bytes; z80 sdcc1 30387 T / 69 bytes. zsdcc matches smallc on z80 because the body is the same and the prologue is the same length.
+
+spth's Coleco IY routines were translated to z88dk-z80asm and linked with this prologue on the same page. Both seeds matched. Huffman human kernel: 290597 T / 205 bytes (smallc and zsdcc), 290550 T / 199 bytes (sdcc1). The walker is 89 bytes and the input helper is 10. RLE human kernel: 103257 T / 176 bytes (smallc and zsdcc), 103210 T / 170 bytes (sdcc1). The walker is 76 bytes and the input helper is 10. Those kernels are slower and larger than the reference on every z80 ABI, so the reference keeps the portable sequence. 8080 and 8085 have no IY form. isort has no hand assembly in that set.
 
 ## What this run does not claim
 

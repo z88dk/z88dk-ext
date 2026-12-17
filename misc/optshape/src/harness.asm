@@ -127,6 +127,117 @@ prep_fill:
     ld a, b
     or c
     jp nz, prep_fill
+IF TASK_HUFFMAN
+    ; Patch the runtime tree. Symbol bytes and the bitstream stay the
+    ; LCG fill. 0xFF ends the index/value table.
+    jp hf_prep_go
+hf_tab:
+    defb 0, 1, 1, 2
+    defb 2, 3, 3, 4
+    defb 4, 5, 5, 6
+    defb 6, 7, 7, 8
+    defb 8, 12, 9, 13
+    defb 10, 14, 11, 15
+    defb 12, 9, 13, 10
+    defb 14, 11, 15, 12
+    defb 17, 12
+    defb 19, 13
+    defb 21, 14
+    defb 23, 15
+    defb 28, 12
+    defb 30, 13
+    defb 32, 0
+    defb 33, 8
+    defb 34, 12
+    defb 35, 14
+    defb 0xFF
+hf_prep_go:
+    ld hl, hf_tab
+hf_prep:
+    ld a, (hl)
+    inc hl
+    cp 0xFF
+    jp z, hf_prep_done
+    ld e, a
+    ld a, (hl)
+    inc hl
+    push hl
+    ld d, 0
+    ld hl, bench_src
+    add hl, de
+    ld (hl), a
+    pop hl
+    jp hf_prep
+hf_prep_done:
+ENDIF
+IF TASK_RLE
+    ; Copy the LCG page to dst, encode the stream back into src, then
+    ; the complement below replaces the scratch. Escape is 0x5A. A run
+    ; of 4 is emitted whenever the output count is a multiple of 16 and
+    ; four outputs still fit. A source byte equal to the escape is
+    ; stored xor 1 so the literal path can still carry it.
+    ld hl, bench_src
+    ld de, bench_dst
+    ld bc, 256
+rle_copy:
+    ld a, (hl)
+    ld (de), a
+    inc hl
+    inc de
+    dec bc
+    ld a, b
+    or c
+    jp nz, rle_copy
+    ld hl, bench_dst
+    ld de, bench_src
+    ld a, 0x5A
+    ld (de), a
+    inc de
+    ld c, 0
+rle_enc:
+    ld a, (_bench_n)
+    cp c
+    jp z, rle_enc_done
+    jp c, rle_enc_done
+    ld a, (hl)
+    inc hl
+    cp 0x5A
+    jp nz, rle_vok
+    xor 1
+rle_vok:
+    ld b, a
+    ld a, c
+    and 15
+    jp nz, rle_lit
+    ld a, c
+    add a, 4
+    push bc
+    ld b, a
+    ld a, (_bench_n)
+    cp b
+    pop bc
+    jp c, rle_lit
+    ld a, 0x5A
+    ld (de), a
+    inc de
+    ld a, 4
+    ld (de), a
+    inc de
+    ld a, b
+    ld (de), a
+    inc de
+    ld a, c
+    add a, 4
+    ld c, a
+    jp rle_enc
+rle_lit:
+    ld a, b
+    ld (de), a
+    inc de
+    inc c
+    jp rle_enc
+rle_enc_done:
+ENDIF
     ld hl, bench_src
     ld de, bench_dst
     ld bc, 256
@@ -172,11 +283,19 @@ IF TASK_STRLEN
     ld (_bench_result), hl
     ret
 ENDIF
-IF TASK_SCREEN
+IF TASK_SCREEN + TASK_HUFFMAN + TASK_RLE
+    ld bc, (_bench_n)
+    jp sum_fold
+ENDIF
+IF TASK_ISORT
+    ld bc, 40
+    jp sum_fold
+ENDIF
+IF TASK_SCREEN + TASK_HUFFMAN + TASK_RLE + TASK_ISORT
+sum_fold:
     ld hl, 0
     ld de, bench_dst
-    ld bc, (_bench_n)
-sum_screen:
+sum_fold_loop:
     ld a, (de)
     add a, l
     ld l, a
@@ -184,14 +303,14 @@ sum_screen:
     adc a, 0
     ld h, a
     add hl, hl
-    jp nc, sum_screen_nc
+    jp nc, sum_fold_nc
     inc hl
-sum_screen_nc:
+sum_fold_nc:
     inc de
     dec bc
     ld a, b
     or c
-    jp nz, sum_screen
+    jp nz, sum_fold_loop
     ld (_bench_result), hl
     ret
 ENDIF
