@@ -49,14 +49,18 @@ TASKS = (
 TASK_DEFS = ("TASK_BYTE_SUM", "TASK_SCREEN", "TASK_SERIAL", "TASK_STRLEN")
 # Effective per-byte cost of the SPEED reference loop, in the ticks model,
 # for the 5 percent entry note. The accepted byte-sum loop is the single
-# B-counter loop (add a,(hl) / inc hl / djnz on z80, dec b / jp nz on
-# 8080 and 8085): 26 T per taken byte on z80 and 27 T on 8080 and 8085
-# (measured slopes). The last trip is a few T cheaper, which the
-# effective cost absorbs the same way the first review did.
+# B-counter loop (add a,(hl) / inc l / djnz on z80, dec b / jp nz on
+# 8080 and 8085). bench_src is page-aligned, so inc l is 24 T per taken
+# byte on z80, 27 T on 8080 (inc r costs the same as inc hl there) and
+# 25 T on 8085. The last trip is a few T cheaper, which this effective
+# cost absorbs the same way the earlier reviews did.
 LOOP_COST = {
-    ("byte-sum", "z80"): 26.0,
+    # inc l B-counter: z80 add a,(hl)/inc l/djnz = 24,
+    # 8080 keeps 27 (inc r costs the same as inc hl),
+    # 8085 add a,(hl)/inc l/dec b/jp nz = 25.
+    ("byte-sum", "z80"): 24.0,
     ("byte-sum", "8080"): 27.0,
-    ("byte-sum", "8085"): 27.0,
+    ("byte-sum", "8085"): 25.0,
 }
 
 COMMANDS: list[str] = []
@@ -147,6 +151,34 @@ def expect_result(task: str, n: int, buf: list[int]) -> int:
     if task == "lib-strlen":
         return n - 1
     raise SystemExit(f"unknown task {task}")
+
+
+def oracle_fault(reference: int, measured: int) -> bool:
+    """True when a correct result is strictly better than the reference.
+
+    Faster ticks, or fewer kernel bytes, are the direct case. A half-up
+    score above 100 is the same fault when the division rounds up.
+    """
+    if measured < reference:
+        return True
+    return percent(reference, measured) > 100.0
+
+
+def self_test() -> None:
+    checks = (
+        (percent(10, 10), 100.0, "tie"),
+        (percent(1, 3), 33.3, "one third"),
+        (percent(2, 3), 66.7, "two thirds"),
+    )
+    for got, want, name in checks:
+        if got != want:
+            raise SystemExit(f"self-test percent {name}: {got} != {want}")
+    if not oracle_fault(100, 99):
+        raise SystemExit("self-test: a faster result was not an oracle fault")
+    if oracle_fault(100, 100) or oracle_fault(100, 101):
+        raise SystemExit("self-test: a tie or a slower result was an oracle fault")
+    if percent(1000, 1000) > 100.0 or percent(1000, 1001) > 100.0:
+        raise SystemExit("self-test: percent rounded a non-faster result above 100")
 
 
 def percent(reference: int, measured: int) -> float:
@@ -553,6 +585,7 @@ def main() -> int:
     if len(sys.argv) != 2 or sys.argv[1] != "prove":
         print("usage: optshape.py prove", file=sys.stderr)
         return 2
+    self_test()
     if shutil.which("zcc") is None or shutil.which("z88dk-z80asm") is None or shutil.which("z88dk-ticks") is None:
         print("zcc, z88dk-z80asm and z88dk-ticks must be on PATH", file=sys.stderr)
         return 2
@@ -697,7 +730,7 @@ def main() -> int:
                     elif reference_value is None or measured is None:
                         note = "no measurement"
                         score = 0.0
-                    elif measured < reference_value:
+                    elif oracle_fault(reference_value, measured):
                         note = "oracle fault"
                         score = None
                         fail(
@@ -706,13 +739,6 @@ def main() -> int:
                         )
                     else:
                         score = percent(reference_value, measured)
-                        if score > 100.0:
-                            note = "oracle fault"
-                            score = None
-                            fail(
-                                f"oracle fault {compiler} {cpu} {preset} {task_name}: "
-                                f"rounded score above 100 ({measured} vs reference {reference_value})"
-                            )
                     rows.append({
                         "compiler": compiler,
                         "cpu": cpu,
@@ -791,7 +817,12 @@ def main() -> int:
     log_path.write_text("\n".join(COMMANDS) + "\n")
     shutil.copyfile(ROOT / "REPORT.md", PROOF / "REPORT.md")
     shutil.copyfile(log_path, PROOF / "commands.txt")
-    print(f"cells {len(rows)} failures {len(FAILURES)}")
+    absent = sum(1 for row in rows if row.get("task") in ("-", None))
+    measured_cells = len(rows) - absent
+    print(
+        f"cells {measured_cells} measured, {absent} absent, "
+        f"{len(rows)} rows, failures {len(FAILURES)}"
+    )
     for item in FAILURES:
         print("FAIL:", item[:500])
     return 1 if FAILURES else 0
@@ -907,33 +938,38 @@ def write_report(versions, git_head, ref_rows, rows, indexes, broken_notes, brok
         for note in broken_notes:
             a(f"- {note}")
     a("")
+    absent = sum(1 for row in rows if row.get("task") in ("-", None))
+    measured_cells = len(rows) - absent
     a("## Reference candidates reviewed")
     a("")
-    a("Second review. Every accepted change below passes both seeds against the host checksum and produces no oracle fault (152 cells, 0 failures in this run). Scratch variants were measured at the first review's n = 183 first; accepted loops were then integrated and re-proved at this run's n = 247 / 225. The first review's pair loops and its retained rejections (popping the argument block, computing strlen from n) stay rejected for the same ABI and honesty reasons.")
+    a(f"Third review. Accepted sequences below passed both seeds on z88dk-ticks. This run has {measured_cells} measured cells and {absent} absent rows ({len(rows)} rows in the compiler table) and {len(FAILURES)} failures. The second review's published baseline at n = 247 is the comparison point. `compilers.toml` was checked against the z80-bench preset copy and left unchanged: a tighter reference lowers compiler scores, and a compiler that beat one would be an oracle fault.")
     a("")
-    a("Accepted:")
+    a("Accepted, smallc at n = 247 unless another ABI is named. Ticks are the speed reference, then the size reference.")
     a("")
-    a("- byte-sum: one B-counter loop for both goals (`add a,(hl)` / `inc hl` / `djnz` on z80, `dec b` / `jp nz` on 8080 and 8085). Measured slope 26 T per byte on z80, 27 T on 8080 and 8085. Kernel bytes 33 / 35 / 35 (sdcc1 22), against 54 for the first review's speed pair and 38 for its size loop. The seeded length was raised again (see Review delta) so the 5 percent entry rule holds: remainders 305 / 306 / 310 T, 4.4-4.5 percent at n = 247.")
-    a("- screen-copy: z80 keeps `ldir` for both goals (21 T/byte). 8080 and 8085 move to a four-byte speed loop (measured slope 111 T per quad on 8080, 118 T on 8085) and a one-byte B-counter size loop (39 / 40 T per byte, 34 kernel bytes against 35).")
-    a("- serial-out: z80 speed uses `otir` (21 T/byte; B is the counter, C is the port low byte 0xD0). 8080 and 8085 speed use four immediate OUTs per trip (103 / 106 T per quad). The size loop is the one-byte B-counter loop on every CPU (23 / 25 / 25 kernel bytes, sdcc1 12, against 26 for the first review's size loop).")
-    a("- lib-strlen: z80 speed uses `cpir` with BC = 0 (21 T per scanned byte, no 8-bit length cap), keeping the start pointer in DE and deriving the length from the difference. 8080 and 8085 speed use the pointer-difference scan at four bytes per trip (114 / 106 T per quad) with no per-byte counter increment; the length is one 8-bit sub/sbb pair at the end. `call _strlen` stays as the size reference.")
-    a("- harness and runner: the seeded length base rises from 96 to 224 (n = 247 / 225, still inside the proposal range 64..256 and the 256-byte buffers) so the faster byte-sum loop keeps the 5 percent rule. `percent()` now rounds half-up exactly for odd measured values, the rounded-over-100 oracle branch records a failure like the direct branch, and the absent-compiler note no longer claims a missing PATH executable for llvm-z80 (the host clang on PATH has no z80 target).")
+    a("- Entry: smallc and zsdcc walk the argument block once (18 bytes; the three-walk entry was 23). 8085 smallc uses `ld de,sp+*` / `ld hl,(de)` / `ex (sp),hl` (13 bytes, LDSI and LHLX at 10 T). sdcccall(1) stays the 10-byte entry. Caller-cleanup blocks that are popped are pushed back.")
+    a("- byte-sum, both goals: `add a,(hl)` / `inc l` / `djnz` on z80 (24 T, 6 byte loop) and `dec b` / `jp nz` on 8080 (27 T, `inc r` costs the same as `inc hl`) and 8085 (25 T). Page-aligned `bench_src` keeps `inc l` inside the 256-byte buffer for n = 1..256. z80 6207 T / 28 bytes, remainder 279 (4.49 percent), was 6727 / 33. 8080 6950 / 30, remainder 281 (4.04 percent), was 6975 / 35. 8085 6445 / 25, remainder 270 (4.19 percent), was 6979 / 35. sdcc1 6160 / 22, remainder 232 (3.77 percent), was 6654 / 22.")
+    a("- screen-copy, z80: size stays `ldir` (21 T, 2 bytes) at 5447 T / 22 bytes, was 5473 / 27, the difference being the shorter prologue. sdcc1 size is unchanged at 5400 / 16. Speed is a chain of 256 `ldi` (2 bytes, 16 T), entered with `add ix,bc` / `jp (ix)`. A low byte of 0 runs all 256, which is n = 256. smallc 4288 T, was 5473. sdcc1 4241 T, was 5400. One `ldi` plus a jump is 26 T and still loses.")
+    a("- screen-copy, 8085 speed: one odd byte, then 128 `pop hl` / `ld (de),hl` / `inc de` / `inc de` pairs (4 bytes, 32 T, 16 T/byte) and no loop-back. `jp (hl)` enters the chain. The caller's SP is saved in the code section and restored before the return. 4434 T / 576 bytes, was 7773 / 78. 8080 has no SHLX. Its chain is `pop bc` / `ld (hl),c` / `inc hl` / `ld (hl),b` / `inc hl` (5 bytes, 34 T, 17 T/byte). `jp (hl)` is the only computed jump and the chain needs HL as the destination, so the entry patches one `jp`. 4807 T / 738 bytes, was 7355 / 78. n = 0 copies nothing; n = 256 is 128 pairs. Size loops are the one-byte B counter with `inc l` / `inc e`: 8080 9898 T / 29 bytes (was 9923 / 34), 8085 9147 / 24 (was 10175 / 34).")
+    a("- serial-out, z80 speed: a chain of 256 `outi` (2 bytes, 16 T). C is loaded with 0xD0 after `add ix,bc`. `outi` leaves DE alone, so sdcccall(1) can keep the return address there. smallc 4246 T, was 5450 (`otir` at 21 T). zsdcc 4292 T. sdcc1 4183 T, was 5364. `otir` puts the post-decrement B on the high address byte; immediate `out (n),a` puts A there. The checker compares the low 8 bits.")
+    a("- serial-out, 8080 and 8085 speed: one odd byte, then 128 `pop bc` / `ld a,c` / `out (0xD0),a` / `ld a,b` / `out (0xD0),a` pairs (7 bytes). 8080 is 40 T (20 T/byte), 5410 T, was 6831. 8085 is 38 T (19 T/byte), 5170 T, was 6995. A byte loop of `ld a,(hl)` / `out` / `inc l` is 22 T on 8080 and 21 T on 8085. Size is that byte loop with a pop/push entry: z80 smallc 8850 T / 14 bytes (was 9367 / 23), zsdcc 8892 / 17 (was 9367 / 23), sdcc1 8787 / 12 (was 9281 / 12). 8080 9350 / 16 (was 9370 / 25). 8085 8860 / 16 (was 9372 / 25).")
+    a("- lib-strlen speed: z80 keeps `cpir` (non-match 21 T, match 16 T). A `cp` / `jp` / `inc l` unroll is also 21 T per continuing byte and loses the 16 T match. smallc 5518 T / 36 bytes, was 5544 / 41. sdcc1 stays 5471 / 30. 8080 and 8085 have no `cpir`. One `xor a`, then 256 copies of `cp (hl)` / `jp z` / `inc l` (5 bytes, A stays 0). 8080 is 22 T, 5750 T / 1312 bytes, was 7369 / 63. 8085 is 18 T, 4755 / 1307, was 6881 / 63. The length is still the pointer difference, not n - 1.")
+    a("- lib-strlen size: `call _strlen`, body in `code_lib`. 8085 smallc is LDSI / LHLX / SHLX, 10193 T / 16 bytes, was 10275 / 22. z80 and 8080 smallc stay on `l_gint6sp` at 22 bytes (11007 and 10510 T). zsdcc pops the caller-cleanup block, pushes it back, and calls, 10961 T / 19 bytes, was 11061 / 28. sdcc1 drops the unused length load, 10816 T / 12 bytes, was 10874 / 20, and still pops n.")
+    a("- Harness: the destination is prefilled with the complement of the source, so a store skipped because the byte is 0xFF fails seed 0x1357 (that seed has 0xFF at index 39; a constant 0xFF prefill did not). 0xACE1 has no 0xFF in range, so a skip-0xFF kernel is correct for that input and still passes it; the cell fails because both seeds are required. `bench_src` and `bench_dst` are page-aligned. The old 8080/8085 quad `rar` chain reloaded the original high byte and yielded 192 quads at n = 256; it is gone. The new speed chains were checked at n = 1, 2, 3, 4, 128, 224, 254, 255 and 256. The screen checksum is a do-while, so n = 0 is not a meaningful empty-copy test. Low-byte B counters and the z80 chains treat a low byte of 0 as 256, which is n = 256 and not n = 0.")
+    a("- Runner: the summary prints measured cells and absent rows separately. `oracle_fault` is called for every scored cell and is self-tested at startup (faster, tie, slower, and the half-up boundaries).")
     a("")
     a("Rejected:")
     a("")
-    a("- Byte-sum pair and quad B-counter loops: faster per byte than the accepted loop (3951 T and 3451 T at z80 n = 183 in scratch, against 5063 T for the accepted single loop and 6905 T for the first review pair), but their remainders at n = 183 are 376 T (9.5 percent) and 408 T (11.8 percent). Raising n cannot fix them inside the proposal cap of 256: the pair loop would need n above about 365 and the quad loop above about 475 for a remainder under 5 percent. The accepted single loop plus the raised base is the combination that satisfies the rule.")
-    a("- Eight-byte unrolls, measured in scratch at n = 183: byte-sum 3288 T on z80 (4.7 percent under the quad), screen-copy 8080 5425 T (2.8 percent under), serial-out 8080 5019 T (3.0 percent under), lib-strlen 8080 5315 T (4.1 percent under). Doubling the loop body again buys 2-6 percent; four bytes per trip is the accepted unroll cap for this slice.")
-    a("- Guarded B-counter size loops: adding the n = 0 guard (`ld a,b` / `or c` / `jp z`, 5 bytes) to the byte-sum size loop measured 38 / 40 / 40 kernel bytes, no smaller than the first review size loop, against 33 / 35 / 35 unguarded. The unguarded loops run 1..256 trips (256 loads B = 0 and wraps to 256 trips) and rely on the scored domain, which this harness bounds to 224..255. `otir` as the z80 serial size reference measured 26 bytes, larger than the accepted 23-byte B-counter size loop, so it stays speed-only.")
-    a("- `cpir` on 8080: the assembler and ticks accept the mnemonic under `-m8080`, but the 8080 has no ED block-compare instruction, and the ticks model charges it 9145 T at n = 183 for lib-strlen, slower than the accepted pointer-difference quad (5545 T). Not a form accepted for that CPU. `djnz` and the block instructions are likewise z80-only here; 8080 and 8085 close their loops with `dec b` / `jp nz`.")
-    a("- B-counter copy loops on z80 screen-copy: pair 6300 T and quad 5847 T at n = 183, both slower than `ldir` at 4129 T. Retained from the first review: `out (c),a` alone (12 T against 11 T for immediate OUT, superseded on z80 by `otir`), `ldi` copy loops, accumulating byte-sum in A under a 16-bit BC test (the B-counter loop removes the need for that test, which is why the first review's objection no longer applies to byte-sum), popping the argument block in the prologue, and computing strlen from n.")
+    a("- Byte-sum pair loop, remeasured with this prologue at n = 247, both seeds correct: z80 4623 T (remainder 6.50 percent at 17.5 T/byte), 8080 5128 T (6.07 percent at 19.5 T/byte), 8085 4742 T (6.24 percent at 18 T/byte). The 5 percent rule still fails. A faster stack-pop sum has a smaller allowance for the same fixed entry, so it fails too; it was not re-timed. The second review's quad and eight-byte naive unrolls stay rejected on that rule. The chains accepted above are `ldi`, `outi`, SHLX and `pop`, not a longer copy of the naive byte body.")
+    a("- One `ldi` or `outi` plus a jump (16 + 10) loses to `ldir` / `otir` (21) and to the straight chains (16). `cpir` on 8080 stays rejected: it is not an 8080 instruction, and the second review measured it slower than the pointer scan. `otir` as the z80 serial size reference stays larger than the 14-byte size loop. Guarded n = 0 B-counter loops stay larger than the unguarded 1..256 form. Computing strlen from n stays rejected. Popping a caller-cleanup block and not pushing it back stays rejected; the size entries that pop also push.")
+    a("- `pop af` as the zsdcc serial length does not work. The low byte of n lands in F, and `push af` rebuilds flags, so the stacked word is not preserved and the counter is the high byte. `ex (sp),hl` reads the low byte and passed both seeds. An 8085 `ld hl,(de)` word scan was not timed: the load is 10 T and each byte still needs a zero test, which does not beat `cp (hl)` at 7 T.")
     a("")
     a("## Review delta")
     a("")
-    a("Baseline is the first review at b52adbf (n = 183 / 193). Like-for-like speed-reference ticks at n = 183, measured in scratch for this review: byte-sum z80 6905 -> 5063, screen-copy 8080 7343 -> 5579, serial-out z80 7388 -> 4096 (`otir`), lib-strlen z80 7258 -> 4200 (`cpir`). This run then raises the seeded length to n = 247 / 225, so the published reference ticks in the table above are byte-sum z80 6727, screen-copy 8080 speed 7355, serial-out z80 speed 5450 and lib-strlen z80 speed 5544. Size references shrink where the B-counter loop applies (byte-sum 38 -> 33 bytes on z80, serial-out 26 -> 23), so size slice indexes move as well as speed: for example 80cc z80 speed 50.9 -> 35.2, zsdcc z80 speed 30.2 -> 20.8, 80cc z80 size 53.3 -> 49.9. Percentages are not comparable across the length change except through the like-for-like scratch numbers above.")
+    a("Baseline is the second review at 586468b, n = 247 / 225. Same-length speed ticks, smallc: byte-sum z80 6727 -> 6207, 8080 6975 -> 6950, 8085 6979 -> 6445; screen-copy z80 5473 -> 4288, 8080 7355 -> 4807, 8085 7773 -> 4434; serial-out z80 5450 -> 4246, 8080 6831 -> 5410, 8085 6995 -> 5170; lib-strlen z80 5544 -> 5518, 8080 7369 -> 5750, 8085 6881 -> 4755. Size kernel bytes shrink where the entry or the call shrank (byte-sum z80 33 -> 28, serial-out z80 23 -> 14, lib-strlen zsdcc 28 -> 19, sdcc1 20 -> 12, 8085 smallc 22 -> 16). An intermediate 16-bit fix of the old quad shift added 8 to 10 T at n = 247 and was replaced by the chains above. Second-review slice indexes for scale: 80cc z80 size 49.9 speed 35.2, 8080 size 54.8 speed 43.8, 8085 size 67.0 speed 45.1; zsdcc z80 size 73.0 speed 20.8. This run's indexes are in the table above.")
     a("")
     a("## What this run does not claim")
     a("")
-    a("The other catalogue tasks (word-xor, library memcpy, float, io-order, and the rest) are not in this slice. vm1, gbz80 and the z80-superset rows are not in this slice; 8085 is the non-main row. llvm-z80, ez80-clang, fcc, hitech, uc80, dcc and gb-llvm are in the preset table and were not installed here, so they are absent rather than zero.")
+    a("The other catalogue tasks (word-xor, library memcpy, float, io-order, and the rest) are not in this slice. vm1, gbz80 and the z80-superset rows are not in this slice; 8085 is the non-main row. llvm-z80, ez80-clang, fcc, hitech, uc80, dcc and gb-llvm are in the preset table and were not installed here, so they are absent rather than zero. No `memory_write` log is collected; the screen-copy deletion check is the complement prefill.")
     a("")
     (ROOT / "REPORT.md").write_text("\n".join(lines) + "\n")
 

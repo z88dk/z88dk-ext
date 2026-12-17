@@ -71,10 +71,10 @@ names the lowest task.
 
 | Task | Kernel | Reference |
 | --- | --- | --- |
-| byte-sum | wrapping sum of `n` bytes into `dst[0]` | one B-counter loop for both goals (26 T/byte on z80, 27 T on 8080 and 8085) |
-| screen-copy | stores through a `volatile` pointer | `ldir` on z80 (both goals); 4 bytes/trip on 8080 and 8085 for speed, one-byte B-counter loop for size |
-| serial-out | `__sfr __at 0xD0` | `otir` on z80 for speed; 4 immediate OUTs/trip on 8080 and 8085 for speed; one-byte B-counter loop for size |
-| lib-strlen | calls `strlen` and stores the length | `cpir` scan on z80, pointer-difference scan (4 bytes/trip) on 8080 and 8085 for speed; `call _strlen` for size |
+| byte-sum | wrapping sum of `n` bytes into `dst[0]` | one B-counter loop for both goals (`add a,(hl)` / `inc l` / `djnz` or `dec b` / `jp nz`: 24 T/byte on z80, 27 T on 8080, 25 T on 8085) |
+| screen-copy | stores through a `volatile` pointer | speed: 256 `ldi` on z80 (16 T/byte), SHLX pairs on 8085 (16 T/byte), `pop` / `ld (hl),r` pairs on 8080 (17 T/byte); size: `ldir` on z80, one-byte `inc l` / `inc e` B-counter on 8080 and 8085 |
+| serial-out | `__sfr __at 0xD0` | speed: 256 `outi` on z80 (16 T/byte), pop pairs on 8080 (20 T/byte) and 8085 (19 T/byte); size: one-byte `inc l` B-counter with immediate `out (n),a` |
+| lib-strlen | calls `strlen` and stores the length | speed: `cpir` on z80, straight-line `cp (hl)` / `jp z` / `inc l` on 8080 (22 T/byte) and 8085 (18 T/byte); size: `call _strlen` |
 
 `strlen` is the copy in `src/runtime.asm`, not the z88dk library. The
 size reference's call stays in the kernel section. The body stays in
@@ -94,21 +94,24 @@ the low 8 bits with `0xD0` and the value byte, in order.
 
 The proposal's z80 serial row names `out (c), a`. On this ticks model
 a single `out (c), a` is 12 T and `__sfr __at` lowers to `out (n), a`
-at 11 T, so the non-block forms use the immediate port; the z80 speed
-reference uses `otir` (21 T/byte), the block form of the register
-port. 8080 and 8085 have only the immediate form.
+at 11 T, so the size loop uses the immediate port. The z80 speed
+reference is a straight chain of `outi` (16 T/byte). `otir` repeats
+that primitive at 21 T. 8080 and 8085 have only the immediate form;
+their speed reference pops a pair and issues two immediate OUTs.
 
 The B-counter loops load the counter from the low byte of `n`, so
-they run 1..256 trips (256 loads 0 and wraps to 256 trips). They rely
-on the scored length domain (the proposal range 64..256; this harness
-produces 224..255), which the reference comments state per task.
-Byte-sum is the compute task. Its loop payload is 26 times `n` on z80
-and 27 times `n` on 8080 and 8085. The remainder (measured ticks
-minus that payload) is under 5 percent at seed `0x1357`; the runner
-checks it. Pair and quad byte-sum loops were measured in the second
-review and rejected because their entry remainder cannot reach 5
-percent inside the 256 length cap. Library and I/O tasks are exempt.
-The inner-loop comments in `src/ref/` and the "Reference candidates
+they run 1..256 trips (256 loads 0 and wraps to 256 trips). The z80
+`ldi` and `outi` chains use the same low-byte rule: a low byte of 0
+runs all 256. They rely on the scored length domain (the proposal
+range 64..256; this harness produces 224..255), which the reference
+comments state per task. Byte-sum is the compute task. Its loop
+payload is 24 times `n` on z80, 27 times `n` on 8080 and 25 times `n`
+on 8085. The remainder (measured ticks minus that payload) is under
+5 percent at seed `0x1357`; the runner checks it. A pair byte-sum was
+remeasured against this entry and still misses 5 percent at n = 247.
+A faster stack-pop sum has a smaller allowance for the same fixed
+entry and was not re-timed. Library and I/O tasks are exempt. The
+inner-loop comments in `src/ref/` and the "Reference candidates
 reviewed" section of `REPORT.md` record the costs, the remainders, and
 the sequences that were tried and rejected.
 

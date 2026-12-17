@@ -1,32 +1,20 @@
-; Speed reference for lib-strlen: the scan is inline. This file is
-; assembled for the speed goal only; strlen_size.asm is the call
-; reference. Library tasks are exempt from the 5 percent entry rule.
-; code_lib still provides _strlen for the size reference and for
-; compiler kernels that emit the call.
+; Speed reference for lib-strlen. The scan is inline. Library tasks
+; are exempt from the 5 percent entry rule. The length is the number
+; of bytes before the planted NUL, not n - 1 computed from the counter.
 ;
-; z80: cpir scans for the zero byte. A = 0, BC = 0 (a 65536 maximum
-; scan, so the length is not capped by the counter width), HL = src.
-; cpir stops with HL one past the zero. The length is HL - src - 1
-; (sbc hl,de after ld de,hl saved the start, then dec hl). Measured
-; slope 21 T per scanned byte.
+; z80: cpir, 2 bytes. A = 0, BC = 0 (65536 maximum). Each non-matching
+; byte is 21 T and the matching NUL is 16 T. A compare/branch unroll
+; is 7 + 10 + 4 = 21 T before the branch back, so it does not beat cpir.
 ;
-; 8080 and 8085 have no cpir and no block compare. The scan keeps
-; the start pointer in DE and HL walks to the zero, so no per-byte
-; counter increment is needed; the length is the pointer difference
-; (8-bit sub / sbb, which those CPUs have, computed once at the end).
-; Four scanned bytes per trip share one jp back:
-;   measured slope 114 T per quad on 8080, 106 T per quad on 8085.
-; A zero in any slot of the quad leaves DE counting exactly the
-; non-zero bytes before it (HL points at the zero).
-;
-; Seed 0x1357 gives n = 247, so the scan sees 246 non-zero bytes.
-; Measured ticks and kernel bytes, both seeds pass:
-;   z80 smallc and zsdcc: 5544, 41 bytes (cpir scan about
-;     5182 T, remainder about 362)
-;   z80 sdcc1:            5471, 30 bytes
-;   8080 smallc:          7369, 63 bytes (61 full quads at the
-;     114 T slope plus the shared zero trip, remainder about 342)
-;   8085 smallc:          6881, 63 bytes (106 T quad slope)
+; 8080 and 8085 have no cpir. One xor a, then cp (hl), which does not
+; modify A. The bench_src page alignment makes inc l safe for a scan
+; that stops by index 255. 256 copies, 5 bytes each (cp, jp z, inc l),
+; no loop-back:
+;   8080: cp (hl) 7 / jp z not taken 10 / inc l 5 = 22 T per byte
+;   8085: cp (hl) 7 / jp z not taken 7 / inc l 4 = 18 T per byte
+;   The matching byte is cp + jp z taken (10 on both) and does not inc.
+; A zero in any slot leaves HL on that zero. The length is one
+; sub/sbb of HL - DE.
 
     INCLUDE "prologue.inc"
 
@@ -40,24 +28,12 @@ IF __CPU_Z80
     dec hl
     ex de, hl
 ELSE
-st_loop:
-    ld a, (hl)
-    or a
-    jp z, st_done
-    inc hl
-    ld a, (hl)
-    or a
-    jp z, st_done
-    inc hl
-    ld a, (hl)
-    or a
-    jp z, st_done
-    inc hl
-    ld a, (hl)
-    or a
-    jp z, st_done
-    inc hl
-    jp st_loop
+    xor a
+    REPT 256
+        cp (hl)
+        jp z, st_done
+        inc l
+    ENDR
 st_done:
     ld a, l
     sub e
