@@ -15,6 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 REPORT = ROOT / "REPORT.md"
 SVG = ROOT / "optshape.svg"
+SVG_Z80 = ROOT / "optshape-z80.svg"
 
 COLOURS = {
     "sccz80": "#d1242f",
@@ -98,6 +99,38 @@ def radar(parts: list[str], cx: float, cy: float, radius: float, tasks: list[str
             parts.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="2.2" fill="{colour}"/>')
 
 
+def legend(parts: list[str], table: dict, x: int, y: int) -> None:
+    legend_x = x
+    for name in ORDER:
+        if not any(key[0] == name for key in table):
+            continue
+        colour = COLOURS[name]
+        parts.append(
+            f'<rect x="{legend_x}" y="{y}" width="14" height="14" fill="{colour}" fill-opacity="0.2" stroke="{colour}" stroke-width="2"/>'
+        )
+        parts.append(f'<text x="{legend_x + 20}" y="{y + 12}" font-size="13" fill="#1c1c1c">{name}</text>')
+        legend_x += 150
+
+
+def open_svg(width: int, height: int) -> list[str]:
+    return [
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}" font-family="Helvetica, Arial, sans-serif">',
+        f'<rect width="{width}" height="{height}" fill="#ffffff"/>',
+    ]
+
+
+def panel(parts: list[str], cx: float, cy: float, radius: float, tasks: list[str], table: dict, cpu: str, preset: str, title: str) -> None:
+    parts.append(
+        f'<text x="{cx:.0f}" y="{cy - radius - 36:.0f}" text-anchor="middle" font-size="16" font-weight="bold" fill="#1c1c1c">{title}</text>'
+    )
+    series = []
+    for name in ORDER:
+        scores = table.get((name, cpu, preset))
+        if scores:
+            series.append((name, scores))
+    radar(parts, cx, cy, radius, tasks, series)
+
+
 def render(report: Path, dest: Path) -> None:
     tasks, table = cells(report.read_text())
     if not tasks:
@@ -106,36 +139,39 @@ def render(report: Path, dest: Path) -> None:
     pitch_x, pitch_y = 600, 500
     origin_x, origin_y = 310, 250
     radius = 150
-    parts = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}" font-family="Helvetica, Arial, sans-serif">',
-        f'<rect width="{width}" height="{height}" fill="#ffffff"/>',
+    parts = open_svg(width, height)
+    parts.extend([
         '<text x="930" y="32" text-anchor="middle" font-size="21" font-weight="bold" fill="#1c1c1c">optshape: compiler lowering score, percent of the hand-lowered optimum</text>',
         '<text x="930" y="54" text-anchor="middle" font-size="12" fill="#555">100 = matched the reviewed hand-lowered reference for that task and CPU. Outer edge = 100%. Rings at 25, 50, 75, 100%.</text>',
         '<text x="930" y="74" text-anchor="middle" font-size="11" fill="#666">Speed row = speed preset. Size row = minsize preset. zsdcc, sdcc, llvm-z80 and uc80 have no 8080 or 8085 target.</text>',
-    ]
-    legend_x = 180
-    for name in ORDER:
-        if not any(key[0] == name for key in table):
-            continue
-        colour = COLOURS[name]
-        parts.append(
-            f'<rect x="{legend_x}" y="88" width="14" height="14" fill="{colour}" fill-opacity="0.2" stroke="{colour}" stroke-width="2"/>'
-        )
-        parts.append(f'<text x="{legend_x + 20}" y="100" font-size="13" fill="#1c1c1c">{name}</text>')
-        legend_x += 150
+    ])
+    legend(parts, table, 180, 88)
     for row, (preset, title) in enumerate(PANELS):
         for col, cpu in enumerate(CPUS):
             cx = origin_x + col * pitch_x
             cy = origin_y + row * pitch_y
-            parts.append(
-                f'<text x="{cx:.0f}" y="{cy - radius - 36:.0f}" text-anchor="middle" font-size="16" font-weight="bold" fill="#1c1c1c">{cpu} — {title}</text>'
-            )
-            series = []
-            for name in ORDER:
-                scores = table.get((name, cpu, preset))
-                if scores:
-                    series.append((name, scores))
-            radar(parts, cx, cy, radius, tasks, series)
+            panel(parts, cx, cy, radius, tasks, table, cpu, preset, f"{cpu} — {title}")
+    parts.append("</svg>")
+    dest.write_text("\n".join(parts) + "\n")
+
+
+def render_z80(report: Path, dest: Path) -> None:
+    """Two z80 webs: speed preset on the left, minsize (the size web) on the right."""
+    tasks, table = cells(report.read_text())
+    if not tasks:
+        raise SystemExit(f"{report} has no scored cells")
+    width, height = 1240, 700
+    radius = 150
+    cy = 400
+    parts = open_svg(width, height)
+    parts.extend([
+        '<text x="620" y="32" text-anchor="middle" font-size="21" font-weight="bold" fill="#1c1c1c">optshape z80: speed and size, percent of the hand-lowered optimum</text>',
+        '<text x="620" y="54" text-anchor="middle" font-size="12" fill="#555">100 = matched the reviewed hand-lowered reference. Outer edge = 100%. Rings at 25, 50, 75, 100%.</text>',
+        '<text x="620" y="74" text-anchor="middle" font-size="11" fill="#666">Left web = speed preset. Right web = minsize preset, the size row of the main radar. z80 only.</text>',
+    ])
+    legend(parts, table, 170, 88)
+    for col, (preset, title) in enumerate((("speed", "z80 — speed preset"), ("minsize", "z80 — minsize preset"))):
+        panel(parts, 320 + col * 600, cy, radius, tasks, table, "z80", preset, title)
     parts.append("</svg>")
     dest.write_text("\n".join(parts) + "\n")
 
@@ -145,7 +181,9 @@ def main() -> int:
         print(f"no {REPORT}", file=sys.stderr)
         return 1
     render(REPORT, SVG)
+    render_z80(REPORT, SVG_Z80)
     print(f"wrote {SVG}")
+    print(f"wrote {SVG_Z80}")
     return 0
 
 

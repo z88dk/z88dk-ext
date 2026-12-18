@@ -9,6 +9,13 @@ and a score whose ceiling is 100.
 
 ![optshape speed and minsize radars](optshape.svg)
 
+![optshape z80 speed and size webs](optshape-z80.svg)
+
+`optshape-z80.svg` is the z80 pair from that radar: the speed web on
+the left and the size web on the right. The size web is the minsize
+preset, the same row the six-panel radar calls size. It is the picture
+to insert when a wiki page only wants z80.
+
 It does not use a z88dk makefile and it does not need the z88dk source
 tree. `zcc`, `z88dk-z80asm` and `z88dk-ticks` must be on `PATH`.
 
@@ -38,7 +45,8 @@ compiles the kernel with `zcc -c`, upstream `sdcc -S`, llvm-z80
 `z88dk-z80asm` against `src/harness.asm` and `src/runtime.asm`,
 patches a seed into the image, and times the marker window with
 `z88dk-ticks`. `scripts/make_web.py` then reads `REPORT.md` and writes
-`optshape.svg` (speed and minsize radars).
+`optshape.svg` (speed and minsize radars) and `optshape-z80.svg` (the
+z80 speed web beside the z80 size web).
 
 ## What a run proves
 
@@ -323,4 +331,5 @@ src/kernels/          the C kernels, plus the broken byte-sum
 src/ref/              per-CPU, per-ABI reference asm
 REPORT.md             last prove run
 optshape.svg          speed and minsize radars from that report
+optshape-z80.svg      z80 speed web and size web from that report
 ```

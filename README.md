@@ -12,6 +12,8 @@ NOTE FOR LINUX/xBSD DISTRIBUTION OR PACKAGE MAINTAINERS:  This repository should
 
 ## optshape
 
-`misc/optshape` measures how z80 compilers lower a fixed set of kernels. The design is [z88dk/z88dk#3417](https://github.com/z88dk/z88dk/issues/3417). `make -C misc/optshape prove` rebuilds `misc/optshape/REPORT.md` and the speed and minsize radars in `misc/optshape/optshape.svg`.
+`misc/optshape` measures how z80 compilers lower a fixed set of kernels. The design is [z88dk/z88dk#3417](https://github.com/z88dk/z88dk/issues/3417). `make -C misc/optshape prove` rebuilds `misc/optshape/REPORT.md`, the speed and minsize radars in `misc/optshape/optshape.svg`, and the z80-only pair in `misc/optshape/optshape-z80.svg`.
 
 ![optshape speed and minsize](misc/optshape/optshape.svg)
+
+![optshape z80 speed and size](misc/optshape/optshape-z80.svg)
