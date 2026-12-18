@@ -13,8 +13,8 @@
 ; memory word stepped at each emit. (Keeping the stream in HL cost
 ; a push/pop pair at every descend and emit: 241534 T on z80 smallc
 ; against 207085 T for the memory-pointer form, at 188 bytes.)
-; z80 shifts with srl. 8080 and 8085 rotate with rrca; only bit 0 is
-; tested, and the buffer is replaced at the next refill.
+; z80 and gbz80 shift with srl. 8080 and 8085 rotate with rrca; only
+; bit 0 is tested, and the buffer is replaced at the next refill.
 ;
 ; spth's Coleco IY walker was slower and larger. 8080 and 8085 have
 ; no IY form.
@@ -141,7 +141,7 @@ hf_walk:
     jp hf_bit
     ENDIF
 hf_shift:
-IF __CPU_Z80
+IF __CPU_Z80 + __CPU_GBZ80__
     srl c
 ELSE
     ld a, c
