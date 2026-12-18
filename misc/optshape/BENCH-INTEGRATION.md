@@ -55,7 +55,7 @@ Presentation state lives in the browser:
 
 | Control | Keys on | Where it is stored | Effect |
 | --- | --- | --- | --- |
-| CPU, preset, rank, history view | `target`, `preset`, `rank`, `hview` | `localStorage` key `view` (`app.js` 20, 1746–1758) | One CPU and one preset at a time. The buttons are in `site/index.html` 47–59 and 97–100. |
+| CPU, preset, rank, history view | `target`, `preset`, `rank`, `hview` | `localStorage` key `view` (`app.js` 27, 1751, 1780) | One CPU and one preset at a time. The buttons are in `site/index.html` 47–59 and 97–100. |
 | Benchmark tier | `tier` | same `view` object | Core or extended tables (`index.html` 108–110). Does not change the Overall score. |
 | Compiler eye | compiler name | `localStorage` key `hidden` (`app.js` 109–118, 423–430) | Drops that compiler from Overall bars, the matrix and the history legend. `compilers()` is `available()` minus this set (`app.js` 103–106). |
 | History series | compiler name | `localStorage` key `history` (`app.js` 633–639, 1168–1175) | Which lines the history chart draws. Until the visitor chooses, the default is compilers whose `compilers-info.toml` entry has `history = true` (file header, lines 2–3; `sdcc`, `llvm-z80` and `80cc` set it). |
