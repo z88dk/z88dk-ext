@@ -786,7 +786,9 @@ def cpus_for(abi: str) -> tuple[str, ...]:
     if abi == "smallc":
         return CPUS
     # zsdcc's +gb path is z88dk-zsdcc -msm83. sdcccall(1) is not built
-    # on sm83: this tree's upstream sdcc rejects -msm83.
+    # on sm83: upstream sdcc rejects -msm83, and llvm-z80's sm83
+    # backend uses a different calling convention (BC=src, DE=dst),
+    # so no sdcccall(1) reference exists for it there.
     if abi == "zsdcc":
         return ("z80", "sm83")
     return ("z80",)
@@ -901,7 +903,10 @@ def abi_of(compiler: str) -> str:
 # sm83 rows in compilers.toml are copied from the sister suite. Only
 # these three are invoked: zcc +gb -compiler=sccz80|80cc, and zcc +gb
 # -compiler=sdcc which is zsdcc -msm83. sdcc, llvm-z80 and gb-llvm have
-# sm83 rows that this runner does not use.
+# sm83 rows that this runner does not use. Upstream sdcc rejects
+# -msm83. llvm-z80's clang accepts --target=sm83 but emits a non-
+# sdcccall(1) convention (BC=src, DE=dst), so its cells would need a
+# reference ABI of their own. gb-llvm is not a measured compiler.
 SM83_MEASURED = ("sccz80", "80cc", "zsdcc")
 
 
@@ -1805,7 +1810,7 @@ def main() -> int:
                     if cpu == "sm83" and compiler == "sdcc":
                         note = "absent: this sdcc is z80-only and rejects -msm83"
                     elif cpu == "sm83" and compiler == "llvm-z80":
-                        note = "absent: no llvm-z80 clang, and clang rejects --target=sm83"
+                        note = "absent: llvm-z80 sm83 uses a non-sdcccall(1) convention; no reference ABI for it"
                     elif cpu == "sm83" and compiler == "uc80":
                         note = "absent: uc80 is not installed and has no sm83 preset"
                     else:

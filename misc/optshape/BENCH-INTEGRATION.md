@@ -278,9 +278,12 @@ they want it:
 gb-llvm stays off the optshape roster. The sister daily run fetches it
 (`daily.yml` sets `GB_LLVM_BIN`) and can show it. Optshape measures six
 compilers. gb-llvm is not one of them, and this tree has no gb-llvm
-binary. The llvm-z80 row is a different compiler: `clang --target=sm83`
-is not a target it accepts, so that row is `absent` on sm83 rather than
-a stand-in for gb-llvm.
+binary. The llvm-z80 row is a different compiler, and its clang does
+accept `--target=sm83`: probed 2026-12-18, it emits gbz80 but under
+its own calling convention (source in BC, destination in DE, result
+in BC), not the sdcccall(1) shape the references use. That row
+therefore stays `absent` on sm83 here rather than a stand-in for
+gb-llvm; wiring it needs a reference ABI of its own.
 
 ### Phased recommendation
 
