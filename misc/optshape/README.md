@@ -82,14 +82,21 @@ published beside the slice index, and only where both were scored. A 0
 in a group makes that index 0. The report names the lowest task. A CPU
 with no math32 product is `no float`, not 0.
 
-80cc scores 0.0 on switch-op and word-div at every preset in the
-committed report, which zeroes its slice index. Both are 80cc
-miscompilations in this tree, not harness faults (sccz80 shares the
-ABI, harness and helpers and passes both): word-div's exit block
-stores the accumulator low byte through the source end pointer,
-leaving `dst[0]` at its prefill, and switch-op's jump-table arms read
-the accumulator through HL after HL has been loaded with the arm
-address. The cells are scored 0 like any checksum fail.
+80cc switch-op and word-div pass at every preset on z80, 8080 and
+8085, and the slice index counts those scores. The numbers use the
+fixed compiler from
+[z88dk/z88dk#3418](https://github.com/z88dk/z88dk/pull/3418), branch
+`fm/80cc-jt-wordpr` at `954628436c`. Before that fix both were 80cc
+miscompilations, not harness faults (sccz80 shares the ABI, harness
+and helpers): word-div's exit block stored the accumulator low byte
+through the source end pointer, leaving `dst[0]` at its prefill, and
+switch-op's jump-table arms read the accumulator through HL after HL
+had been loaded with the arm address. That compiler also includes the
+serial-out repair. Measuring an inlined body's optimised cost cloned
+the function and freed the clone with `ir_func_free`, which released
+a `PortInfo` shared with the original, and the passes that follow
+read that port. `serial_out.c` crashed there. The clone is freed with
+`ir_free_cloned_func`, which leaves the shared port in place.
 
 ## Tasks
 

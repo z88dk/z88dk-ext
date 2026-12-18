@@ -631,6 +631,19 @@ def self_test() -> None:
         raise SystemExit("self-test: a tie or a slower result was an oracle fault")
     if percent(1000, 1000) > 100.0 or percent(1000, 1001) > 100.0:
         raise SystemExit("self-test: percent rounded a non-faster result above 100")
+    passed = eightycc_note([
+        {"compiler": "80cc", "cpu": "z80", "preset": "speed", "task": "switch-op", "checksum": "pass", "score": 40.0},
+        {"compiler": "80cc", "cpu": "z80", "preset": "speed", "task": "word-div", "checksum": "pass", "score": 50.0},
+    ], "Version: 27863-954628436c-20261218")
+    if "954628436c" not in passed or "pass" not in passed or "zeroes its slice index" in passed:
+        raise SystemExit("self-test: passing 80cc note")
+    if "ir_free_cloned_func" not in passed or "serial-out" not in passed:
+        raise SystemExit("self-test: 80cc note omitted the serial-out repair")
+    failed = eightycc_note([
+        {"compiler": "80cc", "cpu": "8080", "preset": "minsize", "task": "word-div", "checksum": "fail", "score": 0.0},
+    ], "Version: 27863-954628436c-20261218")
+    if "zeroes its slice index" not in failed or "8080 minsize word-div" not in failed:
+        raise SystemExit("self-test: failing 80cc note")
     task_self_test()
 
 
@@ -1887,6 +1900,67 @@ def main() -> int:
     return 1 if FAILURES else 0
 
 
+def eightycc_note(rows: list, version: str) -> str:
+    """Say what this run's 80cc switch-op and word-div cells actually did.
+
+    The compiler line is the fixed 80cc that keeps the live pointer across a
+    jump-table dispatch and a loop exit, extends the overlapping-home resolver
+    to IX/IY word and half homes, and frees an inline cost clone without
+    releasing the PortInfo it shares with the original function.
+    """
+    cells = [
+        row for row in rows
+        if row.get("compiler") == "80cc" and row.get("task") in ("switch-op", "word-div") and "checksum" in row
+    ]
+    version_bit = f" (`{version}`)" if version else ""
+    compiler = (
+        "The numbers use the fixed compiler from "
+        "https://github.com/z88dk/z88dk/pull/3418 "
+        "branch fm/80cc-jt-wordpr commit 954628436c"
+        f"{version_bit}. That commit sits on the live-pointer fix and the IX/IY "
+        "overlapping-home extension. Before those fixes both tasks were 80cc "
+        "miscompilations, not harness faults: sccz80 shares the smallc ABI, the "
+        "harness and the vendored helpers. In word-div the exit block stored the "
+        "accumulator low byte through BC after the loop, where BC held the source "
+        "end pointer, so `dst[0]` kept its complement prefill (seed `0x1357` left "
+        "199 there, the prefill value) while `dst[1]` got the accumulator high byte. "
+        "In switch-op the jump-table arms read the accumulator through HL after HL "
+        "had been loaded with the arm address (`dec hl` / `ld a,(hl)`), reading the "
+        "byte before the arm instead of the accumulator slot. The same compiler "
+        "includes the serial-out repair: measuring an inlined function's optimised "
+        "cost cloned the body and freed that clone with `ir_func_free`, which "
+        "released a `PortInfo` shared with the original, and the passes that follow "
+        "read that port. serial-out (`__sfr`) hit the use-after-free. The clone is "
+        "freed with `ir_free_cloned_func`, which leaves the shared port in place."
+    )
+    if not cells:
+        return (
+            "This run has no scored 80cc switch-op or word-div cell, so those tasks "
+            "do not contribute to an 80cc slice index. " + compiler
+        )
+    bad = []
+    for row in cells:
+        score = row.get("score")
+        if row.get("checksum") != "pass" or not isinstance(score, float) or score <= 0.0:
+            shown = fmt_num(score) if isinstance(score, float) else "none"
+            bad.append(
+                f"{row.get('cpu')} {row.get('preset')} {row.get('task')} "
+                f"checksum {row.get('checksum')} score {shown}"
+            )
+    if bad:
+        return (
+            f"80cc switch-op and word-div: {len(cells) - len(bad)} of {len(cells)} cells pass. "
+            + "; ".join(bad)
+            + ". A checksum fail scores 0, which zeroes its slice index. "
+            + compiler
+        )
+    return (
+        f"80cc switch-op and word-div pass on every CPU and preset in this run "
+        f"({len(cells)} cells). Both tasks are in the slice index, so those scores "
+        f"are counted. " + compiler
+    )
+
+
 def write_report(versions, git_head, ref_rows, rows, indexes, float_indexes, broken_notes, broken_score) -> None:
     n_pub, _ = prepare_host(PUBLISHED_SEED, "byte-sum")
     n_alt, _ = prepare_host(0xACE1, "byte-sum")
@@ -1995,7 +2069,7 @@ def write_report(versions, git_head, ref_rows, rows, indexes, float_indexes, bro
                 bal = geometric([sp, sz])
                 a(f"| {compiler} | {cpu} | {fmt_num(bal)} |")
     a("")
-    a("80cc scores 0.0 on switch-op and word-div at every CPU and preset in this run, which zeroes its slice index. Both are miscompilations in 80cc in this tree, not harness faults: sccz80 shares the smallc ABI, the harness and the vendored helpers, and passes both tasks. In word-div the exit block stores the accumulator low byte through BC after the loop, where BC holds the source end pointer, so `dst[0]` keeps its complement prefill (seed `0x1357` leaves 199 there, the prefill value) while `dst[1]` gets the accumulator high byte. In switch-op the jump-table arms read the accumulator through HL after HL has been loaded with the arm address (`dec hl` / `ld a,(hl)`), reading the byte before the arm instead of the accumulator slot. A checksum fail scores 0 by the scoring rules above.")
+    a(eightycc_note(rows, versions.get("80cc", "")))
     a("")
     a("## Float index")
     a("")

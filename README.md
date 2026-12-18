@@ -12,7 +12,7 @@ NOTE FOR LINUX/xBSD DISTRIBUTION OR PACKAGE MAINTAINERS:  This repository should
 
 ## optshape
 
-`misc/optshape` measures how z80 compilers lower a fixed set of kernels. The design is [z88dk/z88dk#3417](https://github.com/z88dk/z88dk/issues/3417). `make -C misc/optshape prove` rebuilds `misc/optshape/REPORT.md`, the speed and minsize radars in `misc/optshape/optshape.svg`, and the z80-only pair in `misc/optshape/optshape-z80.svg`.
+`misc/optshape` measures how z80 compilers lower a fixed set of kernels. The design is [z88dk/z88dk#3417](https://github.com/z88dk/z88dk/issues/3417). `make -C misc/optshape prove` rebuilds `misc/optshape/REPORT.md`, the speed and minsize radars in `misc/optshape/optshape.svg`, and the z80-only pair in `misc/optshape/optshape-z80.svg`. The 80cc cells use the fixed compiler from [z88dk/z88dk#3418](https://github.com/z88dk/z88dk/pull/3418), branch `fm/80cc-jt-wordpr` at `954628436c`: switch-op and word-div pass, and the slice index counts them.
 
 ![optshape speed and minsize](misc/optshape/optshape.svg)
 
