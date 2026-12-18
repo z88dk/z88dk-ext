@@ -79,6 +79,11 @@ ENDIF
 
 IF OPT_SPEED
 se_gb_speed:
+    ; Four bytes share one dec/jr: (4*20 + 16) / 4 = 24 cycles
+    ; per byte, against 28 for the pair loop. Pages of 64 quads
+    ; cover a non-zero high byte; the low remainder is quads
+    ; (n>>2) plus a peel of n&3. ld a,(hl+) is 8 and
+    ; ldh (0xD0),a is 12.
     ld a, b
     or c
     jr z, se_gb_ret
@@ -87,33 +92,46 @@ se_gb_speed:
     dec d
     jr z, se_gb_low
 se_gb_page:
-    ld b, 128
-se_gb_pp:
+    ld b, 64
+se_gb_pq:
+    ld a, (hl+)
+    ldh (0xD0), a
+    ld a, (hl+)
+    ldh (0xD0), a
     ld a, (hl+)
     ldh (0xD0), a
     ld a, (hl+)
     ldh (0xD0), a
     dec b
-    jr nz, se_gb_pp
+    jr nz, se_gb_pq
     dec d
     jr nz, se_gb_page
 se_gb_low:
     ld b, c
     srl b
-    jr nc, se_gb_pairs
+    srl b
+    jr z, se_gb_peel0
+se_gb_lq:
     ld a, (hl+)
     ldh (0xD0), a
-se_gb_pairs:
-    ld a, b
-    or a
-    jr z, se_gb_ret
-se_gb_p:
+    ld a, (hl+)
+    ldh (0xD0), a
     ld a, (hl+)
     ldh (0xD0), a
     ld a, (hl+)
     ldh (0xD0), a
     dec b
-    jr nz, se_gb_p
+    jr nz, se_gb_lq
+se_gb_peel0:
+    ld a, c
+    and 3
+    ld b, a
+    jr z, se_gb_ret
+se_gb_pb:
+    ld a, (hl+)
+    ldh (0xD0), a
+    dec b
+    jr nz, se_gb_pb
 se_gb_ret:
     ret
 ENDIF
