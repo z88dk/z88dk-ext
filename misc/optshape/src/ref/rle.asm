@@ -51,36 +51,40 @@ rle_dec:
     jp nz, rle_out
     ENDIF
 IF __CPU_GBZ80__
+    ; Compare the escape byte in place: cp (hl) leaves HL on the
+    ; literal, so neither the push bc / pop bc park nor a second
+    ; load is needed on the literal path.
+    ld a, (rle_esc)
+    cp (hl)
+    jr nz, rle_gb_lit
+    inc hl
     ld a, (hl+)
+    ld c, a
+    ld a, (hl+)
+    ld (rle_buf), a
+    jr rle_out
+rle_gb_lit:
+    ld a, (hl+)
+    ld (de), a
+    inc de
+    jr rle_next
 ELSE
     ld a, (hl)
     inc hl
-ENDIF
     push bc
     ld b, a
     ld a, (rle_esc)
     cp b
     ld a, b
     pop bc
-    IF __CPU_GBZ80__
-    jr nz, rle_lit
-    ELSE
     jp nz, rle_lit
-    ENDIF
-IF __CPU_GBZ80__
-    ld a, (hl+)
-ELSE
     ld a, (hl)
     inc hl
-ENDIF
     ld c, a
-IF __CPU_GBZ80__
-    ld a, (hl+)
-ELSE
     ld a, (hl)
     inc hl
-ENDIF
     ld (rle_buf), a
+ENDIF
 rle_out:
     dec c
     ld a, (rle_buf)
