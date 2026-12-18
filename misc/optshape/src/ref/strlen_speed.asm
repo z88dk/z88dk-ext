@@ -19,17 +19,14 @@
 
 IF __CPU_GBZ80__
     ; n is not an argument of the scan. Skip the shared prologue so
-    ; the entry does not load it. (hl+) / or a / jr nz is 20 T, and
-    ; jr is flat, so unrolling does not remove a per-byte branch.
+    ; the entry does not load it. ticks prices a conditional jr
+    ; at a flat 8 on gbz80, taken or not, so unrolling the compare
+    ; cannot cut the per-byte cost: ld a,(hl+) / or a / jr nz is
+    ; the whole loop either way.
     SECTION code_compiler
     PUBLIC _kernel
-IF ABI_SMALLC
 _kernel:
     ld hl, sp+4
-ELSE
-_kernel:
-    ld hl, sp+4
-ENDIF
     ld a, (hl+)
     ld h, (hl)
     ld l, a
