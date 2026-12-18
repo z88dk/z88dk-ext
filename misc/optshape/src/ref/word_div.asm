@@ -38,10 +38,24 @@ wd_loop:
     and 15
     inc a
     ld c, a
+IF __CPU_GBZ80__
+    push hl
+    ld h, d
+    ld l, e
+    pop de
+ELSE
     ex de, hl
+ENDIF
     xor a
     INCLUDE "divc_steps.inc"
+IF __CPU_GBZ80__
+    push hl
+    ld h, d
+    ld l, e
+    pop de
+ELSE
     ex de, hl
+ENDIF
     pop bc
     dec bc
     jp wd_loop
@@ -78,9 +92,23 @@ wd_loop:
     and 15
     inc a
     ld c, a
+IF __CPU_GBZ80__
+    push hl
+    ld h, d
+    ld l, e
+    pop de
+ELSE
     ex de, hl
+ENDIF
     call ref_divc
+IF __CPU_GBZ80__
+    push hl
+    ld h, d
+    ld l, e
+    pop de
+ELSE
     ex de, hl
+ENDIF
     pop bc
     pop hl
     dec bc

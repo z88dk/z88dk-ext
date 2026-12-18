@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Render the wiki Optshape.md from REPORT.md and the in-repo template.
 
-The score grids follow the current wiki page: speed scores are the speed
-preset, and the size-score grid is the minsize preset (the radar's size
-row). The size index column is the slice index of the preset named size,
-which is the column the wiki already publishes.
+Each CPU is its own section. Compilers are the columns. A compiler with
+no target for that CPU is omitted. A missing task score is an em dash.
+Speed scores are the speed preset. Size scores are the minsize preset.
+The size index is the slice index of the preset named size.
 """
 
 from __future__ import annotations
@@ -20,8 +20,10 @@ REPORT = ROOT / "REPORT.md"
 TEMPLATE = ROOT / "wiki" / "Optshape.template.md"
 
 ORDER = ("sccz80", "80cc", "zsdcc", "sdcc", "llvm-z80", "uc80")
-CPUS = ("z80", "8080", "8085")
-TASKS = (
+# z80 first: it is the CPU every measured compiler targets. 8080 and 8085
+# follow, then sm83 (the gbz80 row).
+CPUS = ("z80", "8080", "8085", "sm83")
+BASE_TASKS = (
     "byte-sum",
     "screen-copy",
     "serial-out",
@@ -36,10 +38,11 @@ TASKS = (
     "hist-rmw",
     "stride-store",
     "lib-memcpy",
-    "fadd",
-    "fdiv",
 )
-TOKENS = ("@STAMP@", "@SUMMARY_TABLE@", "@SPEED_TABLE@", "@SIZE_TABLE@")
+FLOAT_TASKS = ("fadd", "fdiv")
+TASKS = BASE_TASKS + FLOAT_TASKS
+DASH = "\u2014"
+TOKENS = ("@STAMP@", "@CPU_SECTIONS@")
 
 
 def split_row(line: str) -> list[str]:
@@ -139,56 +142,111 @@ def render_table(header: list[str], rows: list[list[str]], numeric_from: int) ->
     return "\n".join(lines)
 
 
-def summary_table(text: str) -> str:
+def index_maps(text: str) -> tuple[dict, dict, dict, dict]:
     slice_body = section_body(text, "## Slice index", "## Float index")
     float_body = section_body(text, "## Float index", "## ")
     slice_preset, slice_balanced = parse_indexes(slice_body)
     float_preset, float_balanced = parse_indexes(float_body)
-    header = [
-        "Compiler",
-        "CPU",
-        "Speed index",
-        "Size index",
-        "Balanced",
-        "Float speed",
-        "Float size",
-        "Float balanced",
-    ]
-    rows = []
+    return slice_preset, slice_balanced, float_preset, float_balanced
+
+
+def compilers_for(
+    cpu: str,
+    scores: dict[tuple[str, str, str, str], str],
+    slice_preset: dict,
+    slice_balanced: dict,
+) -> list[str]:
+    """Compilers that measured this CPU. A compiler with no target is omitted."""
+    found = []
     for compiler in ORDER:
-        for cpu in CPUS:
-            speed = slice_preset.get((compiler, cpu, "speed"))
-            size = slice_preset.get((compiler, cpu, "size"))
-            if speed is None and size is None:
-                continue
-            rows.append(
-                [
-                    compiler,
-                    cpu,
-                    speed or "",
-                    size or "",
-                    slice_balanced.get((compiler, cpu), ""),
-                    float_preset.get((compiler, cpu, "speed"), ""),
-                    float_preset.get((compiler, cpu, "size"), ""),
-                    float_balanced.get((compiler, cpu), ""),
-                ]
+        if (compiler, cpu) in slice_balanced:
+            found.append(compiler)
+            continue
+        if any((compiler, cpu, preset) in slice_preset for preset in ("speed", "size")):
+            found.append(compiler)
+            continue
+        if any((compiler, cpu, preset, task) in scores for preset in ("speed", "minsize", "size") for task in TASKS):
+            found.append(compiler)
+    return found
+
+
+def has_float(cpu: str, compilers: list[str], scores: dict, float_preset: dict, float_balanced: dict) -> bool:
+    if any((compiler, cpu) in float_balanced for compiler in compilers):
+        return True
+    if any((compiler, cpu, preset) in float_preset for compiler in compilers for preset in ("speed", "size")):
+        return True
+    return any(
+        (compiler, cpu, preset, task) in scores
+        for compiler in compilers
+        for preset in ("speed", "minsize")
+        for task in FLOAT_TASKS
+    )
+
+
+def show(value: str | None) -> str:
+    return value if value else DASH
+
+
+def task_table(compilers: list[str], cpu: str, preset: str, tasks: tuple[str, ...], scores: dict) -> str:
+    header = ["Task", *compilers]
+    rows = []
+    for task in tasks:
+        rows.append([task, *[show(scores.get((compiler, cpu, preset, task))) for compiler in compilers]])
+    return render_table(header, rows, 1)
+
+
+def cpu_sections(text: str, scores: dict[tuple[str, str, str, str], str]) -> str:
+    slice_preset, slice_balanced, float_preset, float_balanced = index_maps(text)
+    blocks = []
+    for cpu in CPUS:
+        compilers = compilers_for(cpu, scores, slice_preset, slice_balanced)
+        if not compilers:
+            continue
+        floats = has_float(cpu, compilers, scores, float_preset, float_balanced)
+        tasks = BASE_TASKS + (FLOAT_TASKS if floats else ())
+        lines = [f"## {cpu}", ""]
+        if cpu == "sm83":
+            lines.append(
+                "sm83 is the gbz80 row. Measured cells use `zcc +gb`, `z80asm -mgbz80` and `ticks -mgbz80`."
             )
-    if not rows:
-        raise SystemExit("REPORT.md slice index produced no wiki rows")
-    return render_table(header, rows, 2)
-
-
-def score_table(scores: dict[tuple[str, str, str, str], str], preset: str) -> str:
-    header = ["Compiler", "CPU", *TASKS]
-    rows = []
-    for compiler in ORDER:
-        for cpu in CPUS:
-            if not any((compiler, cpu, preset, task) in scores for task in TASKS):
-                continue
-            rows.append([compiler, cpu, *[scores.get((compiler, cpu, preset, task), "") for task in TASKS]])
-    if not rows:
-        raise SystemExit(f"REPORT.md has no {preset} scores")
-    return render_table(header, rows, 2)
+            lines.append("")
+        lines.append("### Indexes")
+        lines.append("")
+        header = ["Compiler", "Speed index", "Size index", "Balanced"]
+        if floats:
+            header.extend(["Float speed", "Float size", "Float balanced"])
+        rows = []
+        for compiler in compilers:
+            row = [
+                compiler,
+                show(slice_preset.get((compiler, cpu, "speed"))),
+                show(slice_preset.get((compiler, cpu, "size"))),
+                show(slice_balanced.get((compiler, cpu))),
+            ]
+            if floats:
+                row.extend(
+                    [
+                        show(float_preset.get((compiler, cpu, "speed"))),
+                        show(float_preset.get((compiler, cpu, "size"))),
+                        show(float_balanced.get((compiler, cpu))),
+                    ]
+                )
+            rows.append(row)
+        lines.append(render_table(header, rows, 1))
+        lines.append("")
+        lines.append("### Speed preset")
+        lines.append("")
+        lines.append(task_table(compilers, cpu, "speed", tasks, scores))
+        lines.append("")
+        lines.append("### Size preset")
+        lines.append("")
+        lines.append("Minsize scores. The size index above is the size preset, not minsize.")
+        lines.append("")
+        lines.append(task_table(compilers, cpu, "minsize", tasks, scores))
+        blocks.append("\n".join(lines))
+    if not blocks:
+        raise SystemExit("REPORT.md produced no per-CPU wiki sections")
+    return "\n\n".join(blocks)
 
 
 def stamp_label(data: dict) -> str:
@@ -219,9 +277,7 @@ def render(report_text: str, template: str, date: str, stamps_path: Path | None)
     scores = score_map(cell_rows(report_text))
     page = template
     page = page.replace("@STAMP@", stamp_line(date, stamps_path))
-    page = page.replace("@SUMMARY_TABLE@", summary_table(report_text))
-    page = page.replace("@SPEED_TABLE@", score_table(scores, "speed"))
-    page = page.replace("@SIZE_TABLE@", score_table(scores, "minsize"))
+    page = page.replace("@CPU_SECTIONS@", cpu_sections(report_text, scores))
     leftover = [token for token in TOKENS if token in page]
     if leftover:
         raise SystemExit(f"unreplaced template tokens: {', '.join(leftover)}")

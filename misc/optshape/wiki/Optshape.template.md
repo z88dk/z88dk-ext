@@ -14,29 +14,21 @@ The working example is in [`misc/optshape`](https://github.com/z88dk/z88dk-ext/t
 
 ![optshape compiler lowering web](optshape-web.svg)
 
-Each web is one CPU and one goal (top row speed preset against the speed reference, bottom row size preset against the size reference). Each spoke is one benchmark task. The outer edge is 100%; each coloured polygon is one compiler. The closer a polygon reaches the edge on a spoke, the closer that compiler is to the best accepted hand lowering for that task and CPU.
+Each web is one CPU and one goal (top row speed preset against the speed reference, bottom row size preset against the size reference). The eight panels are z80, 8080, 8085 and sm83. Each spoke is one benchmark task. The outer edge is 100%; each coloured polygon is one compiler. The closer a polygon reaches the edge on a spoke, the closer that compiler is to the best accepted hand lowering for that task and CPU. A compiler with no target for that CPU is left off that web.
 
 ### z80 side by side
 
 ![optshape z80 speed and size webs](optshape-z80.svg)
 
-The z80 pair: the speed web on the left and the size (minsize) web on the right, with the same conventions as the six-panel radar.
+The z80 pair: the speed web on the left and the size (minsize) web on the right, with the same conventions as the eight-panel radar.
 
-## Summary indexes
+## Results by CPU
 
-Slice index = geometric mean of the 14 non-float task scores; float index = geometric mean of fadd and fdiv (where a float library exists); balanced = geometric mean of speed and size. A zero in a group makes the index zero.
+One section per CPU that the report measured. The compilers are the columns. A compiler with no target for that CPU is left out of the section. A task that a listed compiler did not score is an em dash. Slice index = geometric mean of the 14 non-float task scores; float index = geometric mean of fadd and fdiv, and those columns and rows appear only where a float library was scored; balanced = geometric mean of speed and size. A zero in a group makes the index zero. Speed scores are the speed preset. Size scores are the minsize preset. The size index is the slice index of the preset named size.
 
-@SUMMARY_TABLE@
+@CPU_SECTIONS@
 
 80cc switch-op and word-div pass with the fixed 80cc from [z88dk/z88dk#3418](https://github.com/z88dk/z88dk/pull/3418) (branch fm/80cc-jt-wordpr, commit 954628436c); earlier runs exposed those two 80cc miscompiles and a serial-out use-after-free, all fixed there.
-
-## Speed preset scores (%)
-
-@SPEED_TABLE@
-
-## Size preset scores (%)
-
-@SIZE_TABLE@
 
 ## Full proof data
 

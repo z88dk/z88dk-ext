@@ -30,11 +30,20 @@ _kernel:
     call _strlen
     pop af
     pop bc
+IF __CPU_GBZ80__
+    ; The gb zsdcc helper leaves the length in DE.
+    ld a, e
+    ld (bc), a
+    inc bc
+    ld a, d
+    ld (bc), a
+ELSE
     ld a, l
     ld (bc), a
     inc bc
     ld a, h
     ld (bc), a
+ENDIF
     ret
 ENDIF
 
@@ -55,6 +64,29 @@ _kernel:
 ENDIF
 
 IF ABI_SMALLC
+IF __CPU_GBZ80__
+    SECTION code_compiler
+    PUBLIC _kernel
+    EXTERN _strlen
+_kernel:
+    ld hl, sp+4
+    ld a, (hl+)
+    ld h, (hl)
+    ld l, a
+    push hl
+    call _strlen
+    pop af
+    ld d, h
+    ld e, l
+    ld hl, sp+6
+    ld a, (hl+)
+    ld h, (hl)
+    ld l, a
+    ld (hl), e
+    inc hl
+    ld (hl), d
+    ret
+ELSE
 IF __CPU_8085__
     SECTION code_compiler
     PUBLIC _kernel
@@ -92,5 +124,6 @@ _kernel:
     inc hl
     ld (hl), d
     ret
+ENDIF
 ENDIF
 ENDIF

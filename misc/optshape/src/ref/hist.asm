@@ -12,6 +12,40 @@
 
     INCLUDE "prologue.inc"
 
+IF __CPU_GBZ80__
+    pop de
+IF OPT_SPEED
+    ld a, b
+    or c
+    jr z, hist_gb_done
+hist_gb:
+    ld a, (hl+)
+    and 15
+    push hl
+    ld l, a
+    ld h, 0
+    add hl, de
+    inc (hl)
+    pop hl
+    dec bc
+    ld a, b
+    or c
+    jr nz, hist_gb
+hist_gb_done:
+ELSE
+    ld b, c
+hist_gb_sz:
+    ld a, (hl)
+    inc hl
+    and 15
+    push hl
+    ld l, a
+    ld h, d
+    inc (hl)
+    pop hl
+    djnz hist_gb_sz
+ENDIF
+ELSE
     pop de
 IF OPT_SPEED
     ld a, b
@@ -48,6 +82,7 @@ IF __CPU_Z80
 ELSE
     dec b
     jp nz, hist_sz
+ENDIF
 ENDIF
 ENDIF
 

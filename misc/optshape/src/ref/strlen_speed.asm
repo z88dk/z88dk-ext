@@ -17,6 +17,50 @@
 ;   plus one jp per ten bytes.
 ;   8085: cp (hl) 7 / jp z 7 / inc hl 6 = 20 T, plus that jp.
 
+IF __CPU_GBZ80__
+    ; n is not an argument of the scan. Skip the shared prologue so
+    ; the entry does not load it. (hl+) / or a / jr nz is 20 T, and
+    ; jr is flat, so unrolling does not remove a per-byte branch.
+    SECTION code_compiler
+    PUBLIC _kernel
+IF ABI_SMALLC
+_kernel:
+    ld hl, sp+4
+ELSE
+_kernel:
+    ld hl, sp+4
+ENDIF
+    ld a, (hl+)
+    ld h, (hl)
+    ld l, a
+    ld d, h
+    ld e, l
+st_gb:
+    ld a, (hl+)
+    or a
+    jr nz, st_gb
+    dec hl
+    ld a, l
+    sub e
+    ld l, a
+    ld a, h
+    sbc d
+    ld h, a
+    ld d, h
+    ld e, l
+IF ABI_SMALLC
+    ld hl, sp+6
+ELSE
+    ld hl, sp+2
+ENDIF
+    ld a, (hl+)
+    ld h, (hl)
+    ld l, a
+    ld (hl), e
+    inc hl
+    ld (hl), d
+    ret
+ELSE
     INCLUDE "prologue.inc"
 
     ld d, h
@@ -52,3 +96,4 @@ ENDIF
     ld (hl), d
 
     INCLUDE "epilogue.inc"
+ENDIF

@@ -24,6 +24,81 @@
 
     INCLUDE "prologue.inc"
 
+IF __CPU_GBZ80__
+    pop de
+    ; (hl+) is 8, ld (de),a is 8, inc de is 8. Four of those share
+    ; one dec/jr: 108/4 = 27. Size keeps one byte per trip on the
+    ; scored page. n = 0 copies nothing.
+IF OPT_SPEED
+    ld a, b
+    or c
+    jr z, sc_gb_done
+    inc b
+    dec b
+    jr z, sc_gb_low
+sc_gb_page:
+    push bc
+    ld b, 64
+sc_gb_pq:
+    ld a, (hl+)
+    ld (de), a
+    inc de
+    ld a, (hl+)
+    ld (de), a
+    inc de
+    ld a, (hl+)
+    ld (de), a
+    inc de
+    ld a, (hl+)
+    ld (de), a
+    inc de
+    dec b
+    jr nz, sc_gb_pq
+    pop bc
+    dec b
+    jr nz, sc_gb_page
+sc_gb_low:
+    ld a, c
+    srl a
+    srl a
+    jr z, sc_gb_peel
+    ld b, a
+sc_gb_lq:
+    ld a, (hl+)
+    ld (de), a
+    inc de
+    ld a, (hl+)
+    ld (de), a
+    inc de
+    ld a, (hl+)
+    ld (de), a
+    inc de
+    ld a, (hl+)
+    ld (de), a
+    inc de
+    dec b
+    jr nz, sc_gb_lq
+sc_gb_peel:
+    ld a, c
+    and 3
+    jr z, sc_gb_done
+    ld b, a
+sc_gb_pb:
+    ld a, (hl+)
+    ld (de), a
+    inc de
+    dec b
+    jr nz, sc_gb_pb
+sc_gb_done:
+ELSE
+    ld b, c
+sc_gb_sz:
+    ld a, (hl+)
+    ld (de), a
+    inc de
+    djnz sc_gb_sz
+ENDIF
+ELSE
     pop de
 IF __CPU_Z80
     ld a, b
@@ -155,6 +230,7 @@ sc_size:
     inc e
     dec b
     jp nz, sc_size
+ENDIF
 ENDIF
 ENDIF
 

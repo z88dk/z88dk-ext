@@ -26,10 +26,18 @@
 rle_next:
     ld a, b
     or a
+    IF __CPU_GBZ80__
+    jr nz, rle_dec
+    ELSE
     jp nz, rle_dec
+    ENDIF
     ld a, (rle_hi)
     or a
+    IF __CPU_GBZ80__
+    jr z, rle_done
+    ELSE
     jp z, rle_done
+    ENDIF
     dec a
     ld (rle_hi), a
     ld b, 0
@@ -37,32 +45,60 @@ rle_dec:
     dec b
     ld a, c
     or a
+    IF __CPU_GBZ80__
+    jr nz, rle_out
+    ELSE
     jp nz, rle_out
+    ENDIF
+IF __CPU_GBZ80__
+    ld a, (hl+)
+ELSE
     ld a, (hl)
     inc hl
+ENDIF
     push bc
     ld b, a
     ld a, (rle_esc)
     cp b
     ld a, b
     pop bc
+    IF __CPU_GBZ80__
+    jr nz, rle_lit
+    ELSE
     jp nz, rle_lit
+    ENDIF
+IF __CPU_GBZ80__
+    ld a, (hl+)
+ELSE
     ld a, (hl)
     inc hl
+ENDIF
     ld c, a
+IF __CPU_GBZ80__
+    ld a, (hl+)
+ELSE
     ld a, (hl)
     inc hl
+ENDIF
     ld (rle_buf), a
 rle_out:
     dec c
     ld a, (rle_buf)
     ld (de), a
     inc de
+    IF __CPU_GBZ80__
+    jr rle_next
+    ELSE
     jp rle_next
+    ENDIF
 rle_lit:
     ld (de), a
     inc de
+    IF __CPU_GBZ80__
+    jr rle_next
+    ELSE
     jp rle_next
+    ENDIF
 
 rle_done:
     INCLUDE "epilogue.inc"

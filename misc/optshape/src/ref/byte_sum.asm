@@ -19,6 +19,80 @@
 
     INCLUDE "prologue.inc"
 
+IF __CPU_GBZ80__
+    ; add a,(hl) is 8 and inc hl is 8. jr is 8 taken or not, so a
+    ; one-byte loop is 28. Four adds share one back edge: 76/4 = 19.
+    ; The scored n is under 256, so that group loop is the published
+    ; path. Pages of 64 groups cover a non-zero high byte.
+IF OPT_SPEED
+    ld a, b
+    or c
+    jr z, bs_store
+    ld d, b
+    xor a
+    inc d
+    dec d
+    jr z, bs_low
+bs_page:
+    ld b, 64
+bs_pq:
+    add a, (hl)
+    inc hl
+    add a, (hl)
+    inc hl
+    add a, (hl)
+    inc hl
+    add a, (hl)
+    inc hl
+    dec b
+    jr nz, bs_pq
+    dec d
+    jr nz, bs_page
+bs_low:
+    ld b, c
+    srl b
+    srl b
+    jr z, bs_peel0
+bs_lq:
+    add a, (hl)
+    inc hl
+    add a, (hl)
+    inc hl
+    add a, (hl)
+    inc hl
+    add a, (hl)
+    inc hl
+    dec b
+    jr nz, bs_lq
+bs_peel0:
+    ld b, c
+    ld c, a
+    ld a, b
+    and 3
+    ld b, a
+    ld a, c
+    jr z, bs_store
+bs_peel:
+    add a, (hl)
+    inc hl
+    dec b
+    jr nz, bs_peel
+bs_store:
+    ld e, a
+    pop hl
+    ld (hl), e
+ELSE
+    ld b, c
+    xor a
+bs_gb_sz:
+    add a, (hl)
+    inc l
+    djnz bs_gb_sz
+    ld e, a
+    pop hl
+    ld (hl), e
+ENDIF
+ELSE
 IF OPT_SPEED
     ld a, b
     or c
@@ -86,6 +160,7 @@ ENDIF
     ld e, a
     pop hl
     ld (hl), e
+ENDIF
 ENDIF
 
     INCLUDE "epilogue.inc"

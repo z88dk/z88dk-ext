@@ -52,12 +52,26 @@ cd_loop:
     add hl, hl
     add hl, hl
     INCLUDE "div10_steps.inc"
+IF __CPU_GBZ80__
+    push hl
+    ld h, d
+    ld l, e
+    pop de
+ELSE
     ex de, hl
+ENDIF
     ld (hl), e
     inc hl
     ld (hl), d
     inc hl
+IF __CPU_GBZ80__
+    push hl
+    ld h, d
+    ld l, e
+    pop de
+ELSE
     ex de, hl
+ENDIF
     pop hl
     pop bc
     dec bc
@@ -91,12 +105,26 @@ cd_loop:
     ld l, c
     ld h, b
     call ref_div10
+IF __CPU_GBZ80__
+    push hl
+    ld h, d
+    ld l, e
+    pop de
+ELSE
     ex de, hl
+ENDIF
     ld (hl), e
     inc hl
     ld (hl), d
     inc hl
+IF __CPU_GBZ80__
+    push hl
+    ld h, d
+    ld l, e
+    pop de
+ELSE
     ex de, hl
+ENDIF
     pop hl
     pop bc
     dec bc

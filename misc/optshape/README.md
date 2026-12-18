@@ -4,7 +4,7 @@ This directory is a standalone working example of the optshape
 compiler-lowering benchmark proposed in
 [z88dk/z88dk#3417](https://github.com/z88dk/z88dk/issues/3417).
 The proposal text is the design. This tree is the first slice of that
-design: fourteen base tasks plus fadd and fdiv, three CPUs, speed and size references, two seeds,
+design: fourteen base tasks plus fadd and fdiv, four CPUs (z80, 8080, 8085 and sm83), speed and size references, two seeds,
 and a score whose ceiling is 100.
 
 ![optshape speed and minsize radars](optshape.svg)
@@ -13,7 +13,7 @@ and a score whose ceiling is 100.
 
 `optshape-z80.svg` is the z80 pair from that radar: the speed web on
 the left and the size web on the right. The size web is the minsize
-preset, the same row the six-panel radar calls size. It is the picture
+preset, the same row the eight-panel radar calls size. It is the picture
 to insert when a wiki page only wants z80.
 
 It does not use a z88dk makefile and it does not need the z88dk source
@@ -165,9 +165,11 @@ with 2048-byte buffers at offset 1 mod 256 and checks n = 1, 2, 7,
 64, 255, 256, 257, 512 and 1024 at seed `0x1357`. z80 screen-copy's
 size reference is `ldir`, which is already general, so it is the
 speed reference too. isort's size reference inlines the Coleco key
-and its speed reference is the key table. huffman, rle, fadd,
-fdiv, switch-op and indirect each use one sequence for both
-goals, so that sequence is general.
+and its speed reference is the key table. huffman, rle, switch-op
+and indirect each use one sequence for both goals, so that sequence
+is general. fadd and fdiv do too on z80, 8080 and 8085. On sm83 the
+speed body keeps the absolute-pointer walk and the size body is the
+shorter stack walk; both call the math32 callee.
 
 Byte-sum, isort, rle, hist-rmw and word-div are the compute tasks checked by slope
 remainder. Library and I/O tasks are exempt. Screen-copy is not in
@@ -262,8 +264,9 @@ for this tree.
 
 ## CPUs
 
-z80, 8080, and 8085. 8085 is the non-main row. vm1 and the later rows
-in the proposal are not in this slice.
+z80, 8080, 8085, and sm83. 8085 is the non-main row. sm83 is the gbz80
+row: the tools are `zcc +gb`, `z80asm -mgbz80` and `ticks -mgbz80`.
+vm1 and the later rows in the proposal are not in this slice.
 
 References follow the ABI of the compiler under test.
 
@@ -273,9 +276,11 @@ References follow the ABI of the compiler under test.
 | zsdcc | zsdcc, uc80 | push n, src, dst; caller pops; result in HL |
 | sdcccall(1) | upstream sdcc, llvm-z80 | HL = dst, DE = src, n pushed; callee pops n; strlen returns DE |
 
-zsdcc, upstream sdcc, llvm-z80 and uc80 are built for z80 only. 8080 and
-8085 rows for those compilers are absent. 80cc drops `-fframe-pointer`
-on 8080 and 8085.
+sccz80 and 80cc are built for every CPU in this slice. zsdcc is built
+for z80 and sm83. Upstream sdcc, llvm-z80 and uc80 are built for z80
+only, and their 8080, 8085 and sm83 rows are absent. 8080 and 8085
+rows for zsdcc are absent. 80cc drops `-fframe-pointer` on 8080, 8085
+and sm83, which have no index registers.
 
 `src/runtime.asm` vendors the helpers the presets call
 (`l_gint*`, `l_gintspsp`, `l_pint`, `___sdcc_enter_ix`, `l_div_u`,
@@ -308,7 +313,7 @@ score against the speed reference.
 | --- | --- | --- | --- |
 | sccz80 | z88dk `zcc -clib=classic -compiler=sccz80` | `-O3`; `-O2`; `-O2 --opt-code-speed`; `-O3 --opt-code-speed` | built |
 | 80cc | z88dk `zcc -clib=classic -compiler=80cc` | `-O2 --opt-code-size`; `-O2`; `-O2 -fframe-pointer`; `-O3 -fframe-pointer` | built |
-| zsdcc | z88dk `zcc -compiler=sdcc` | `-SO3 --max-allocs-per-node200000 --opt-code-size`; `-SO2` with the same allocs and `--opt-code-size`; `-SO2` with `--opt-code-speed`; `-SO3` with `--opt-code-speed` | built, z80 only |
+| zsdcc | z88dk `zcc -compiler=sdcc` | `-SO3 --max-allocs-per-node200000 --opt-code-size`; `-SO2` with the same allocs and `--opt-code-size`; `-SO2` with `--opt-code-speed`; `-SO3` with `--opt-code-speed` | built, z80 and sm83 |
 | sdcc | upstream `sdcc -mz80 -S` | `--opt-code-size` or `--opt-code-speed`, then `--max-allocs-per-node` `200000` | built when `OPTSHAPE_SDCC`, `sdcc` on `PATH`, or `~/src/sdcc/bin/sdcc` exists. This is not the 4.6.0 baseline |
 | sdcc-4.6.0 | the z80-bench baseline binary | same flags as sdcc | absent. Not aliased to a newer sdcc |
 | llvm-z80 | prebuilt clang `--target=z80 -S -ffreestanding`, LLVM-Z80 23.1.6-r1 Linux-X64 | `-Oz`, `-Os`, `-O2`, `-O3` | built when `OPTSHAPE_LLVM` or `LLVM_Z80_BIN` is the clang binary or its `bin` directory. A `clang` on `PATH` counts only when its version text says llvm-z80. Not built from source |
@@ -317,10 +322,13 @@ score against the speed reference.
 | hitech | HI-TECH C | `-O` for every preset | absent |
 | uc80 | PyPI wheel `uc80-0.10.6-py3-none-any.whl`. The runner adds `--entry kernel --no-embed-startup --no-embed-runtime` | `--opt-code-size` or `--opt-code-speed` | built when `OPTSHAPE_UC80` or `uc80` on `PATH` exists. `PYTHONPATH` is that install. Not built from source |
 | dcc | dcc / dccpeep | `-Os` or `-Ot` | absent |
-| gb-llvm | SM83 clang | `-Oz`, `-Os`, `-O2`, `-O3` on sm83 | absent. This slice has no SM83 row |
+| gb-llvm | SM83 clang | `-Oz`, `-Os`, `-O2`, `-O3` on sm83 | absent. Not one of the measured compilers, and no gb-llvm binary is installed |
 
 sm83 flag rows stay in `compilers.toml` so the file still matches the
-suite. The runner scores the `z80.<preset>` arrays only.
+suite. The runner reads `z80.<preset>` for z80, 8080 and 8085, and
+`sm83.<preset>` for sccz80, 80cc and zsdcc. It does not invoke the
+sdcc, llvm-z80 or gb-llvm sm83 rows. sm83 builds use `zcc +gb` and do
+not pass `-clib=classic`.
 
 There is no link-time optimisation flag.
 
