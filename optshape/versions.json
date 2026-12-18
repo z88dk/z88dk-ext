@@ -1,0 +1,13 @@
+{
+  "z88dk-image": "z88dk/z88dk@sha256:968f7ca6847eef402deeaaef29a555c43e3c2fb759549d879e722fc4b28efb5e",
+  "z88dk-version": "v27871-0d2fc6b766-20261218",
+  "llvm-z80": "24.0.0git d68d1b90357a",
+  "sdcc": "4993527b8ef2303e6dee0456605e17bdee1ef542",
+  "uc80": "0.11.0",
+  "um80": "0.4.4",
+  "uc_core": "0.5.0",
+  "upeepz80": "0.2.8",
+  "ticks-pin": "e6a7463ff69fe7b03bc7caa6c8d8af140b4730c7",
+  "z80asm-pin": "e6a7463ff69fe7b03bc7caa6c8d8af140b4730c7",
+  "ext-commit": "09d2ad8ddc9d90a8161be0a11d76c8c7217ea841"
+}
