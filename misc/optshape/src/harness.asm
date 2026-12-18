@@ -410,7 +410,34 @@ IF TASK_FADD + TASK_FDIV
     ld bc, 128
     jp sum_fold
 ENDIF
-IF TASK_SCREEN + TASK_HUFFMAN + TASK_RLE + TASK_ISORT + TASK_FADD + TASK_FDIV
+IF TASK_HIST
+    ld bc, 16
+    jp sum_fold
+ENDIF
+IF TASK_SWITCH + TASK_INDIRECT
+    ld a, (bench_dst)
+    ld l, a
+    ld h, 0
+    ld (_bench_result), hl
+    ret
+ENDIF
+IF TASK_CONSTDIV
+    ld hl, (_bench_n)
+    ld a, l
+    and 0xFE
+    ld c, a
+    ld b, h
+    jp sum_fold
+ENDIF
+IF TASK_WORDDIV
+    ld bc, 2
+    jp sum_fold
+ENDIF
+IF TASK_STRIDE + TASK_MEMCPY
+    ld bc, (_bench_n)
+    jp sum_fold
+ENDIF
+IF TASK_SCREEN + TASK_HUFFMAN + TASK_RLE + TASK_ISORT + TASK_FADD + TASK_FDIV + TASK_HIST + TASK_CONSTDIV + TASK_WORDDIV + TASK_STRIDE + TASK_MEMCPY
 sum_fold:
     ld hl, 0
     ld a, b
