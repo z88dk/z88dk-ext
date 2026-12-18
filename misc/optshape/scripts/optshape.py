@@ -1433,11 +1433,12 @@ def kernel_bytes(syms: dict[str, int]) -> int:
 def uc80_version(exe: str) -> str:
     code = (
         "import importlib.metadata as m\n"
-        "parts = [f'uc80 {m.version(\"uc80\")}']\n"
+        "uc80_ver = m.version(\"uc80\")\n"
+        "parts = [f'uc80 {uc80_ver}']\n"
         "for name in ('uc_core', 'upeepz80', 'um80'):\n"
         "    parts.append(f'{name} {m.version(name)}')\n"
         "print(', '.join(parts))\n"
-        "print('PyPI wheel uc80-0.10.6-py3-none-any.whl')\n"
+        "print(f'PyPI wheel uc80-{uc80_ver}-py3-none-any.whl')\n"
     )
     proc = run([sys.executable, "-c", code], env=uc80_env(exe))
     text = (proc.stdout or "") + (proc.stderr or "")

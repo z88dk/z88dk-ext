@@ -1,0 +1,213 @@
+name: Daily optshape
+
+on:
+  schedule:
+    # llvm-z80's nightly starts at 20:00 UTC. 00:37 is after that asset
+    # usually exists, and it is off the top of the hour.
+    - cron: "37 0 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Run even if no compiler and no benchmark changed
+        type: boolean
+        default: false
+
+concurrency:
+  group: optshape-daily
+  cancel-in-progress: false
+
+jobs:
+  optshape:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      Z88DK_IMAGE: z88dk/z88dk:latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install SDCC build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bison flex texinfo libboost-dev zlib1g-dev
+
+      - name: Fetch llvm-z80 nightly
+        run: |
+          mkdir -p "$HOME/llvm-z80"
+          gh release download nightly --repo llvm-z80/llvm-z80 \
+            --pattern 'LLVM-Z80-nightly-Linux-X64.tar.xz' --output - |
+            tar -xJ --strip-components=1 -C "$HOME/llvm-z80"
+          echo "LLVM_Z80_BIN=$HOME/llvm-z80/bin" >> "$GITHUB_ENV"
+
+      - name: Checkout SDCC trunk
+        uses: actions/checkout@v7
+        with:
+          repository: llvm-z80/sdcc
+          ref: trunk
+          path: sdcc-src
+          fetch-depth: 0
+          filter: blob:none
+
+      - id: sdcc
+        name: SDCC trunk SHA
+        run: echo "sha=$(git -C sdcc-src rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - id: sdcc_cache
+        name: Restore SDCC trunk cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/sdcc-trunk
+          key: sdcc-trunk-${{ steps.sdcc.outputs.sha }}-${{ hashFiles('misc/optshape/tools/build-sdcc.sh') }}
+
+      - name: Build SDCC trunk
+        if: steps.sdcc_cache.outputs.cache-hit != 'true'
+        run: misc/optshape/tools/build-sdcc.sh sdcc-src "$HOME/sdcc-trunk"
+
+      - name: Save SDCC trunk cache
+        if: steps.sdcc_cache.outputs.cache-hit != 'true' && success()
+        uses: actions/cache/save@v6
+        with:
+          path: ~/sdcc-trunk
+          key: sdcc-trunk-${{ steps.sdcc.outputs.sha }}-${{ hashFiles('misc/optshape/tools/build-sdcc.sh') }}
+
+      - name: Install uc80
+        run: |
+          python3 -m venv "$HOME/uc80"
+          "$HOME/uc80/bin/pip" install -q uc80 um80
+
+      - name: Pull z88dk image
+        run: docker pull "$Z88DK_IMAGE"
+
+      - id: host_cache
+        name: Restore host z88dk tools
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ github.workspace }}/.optshape-tools/bin
+          key: z88dk-host-${{ hashFiles('misc/optshape/tools/z88dk-host.commit', 'misc/optshape/tools/build-ticks.sh') }}
+
+      - name: Build host z88dk-ticks and z88dk-z80asm
+        run: misc/optshape/tools/build-ticks.sh "$GITHUB_WORKSPACE/.optshape-tools"
+
+      - name: Save host z88dk tools
+        if: steps.host_cache.outputs.cache-hit != 'true' && success()
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ github.workspace }}/.optshape-tools/bin
+          key: z88dk-host-${{ hashFiles('misc/optshape/tools/z88dk-host.commit', 'misc/optshape/tools/build-ticks.sh') }}
+
+      # zcc stays in the image (Alpine/musl). This step only writes a shim
+      # and copies math32 libraries. It does not build z88dk from source.
+      - name: Set up zcc shim and math32 libraries
+        run: misc/optshape/tools/setup-z88dk.sh "$GITHUB_WORKSPACE/.optshape-tools"
+
+      - name: Export tool paths
+        env:
+          SDCC_SHA: ${{ steps.sdcc.outputs.sha }}
+        run: |
+          {
+            echo "PATH=$GITHUB_WORKSPACE/.optshape-tools/bin:$HOME/uc80/bin:$HOME/llvm-z80/bin:$PATH"
+            echo "OPTSHAPE_SDCC=$HOME/sdcc-trunk/bin/sdcc"
+            echo "OPTSHAPE_SDCC_SHA=$SDCC_SHA"
+          } >> "$GITHUB_ENV"
+
+      - name: Check out the data branch
+        run: |
+          if git ls-remote --exit-code --heads origin data >/dev/null; then
+            git fetch -q --depth=1 origin data:data
+            git worktree add -q optshape-data data
+          else
+            git worktree add -q --orphan -b data optshape-data
+          fi
+
+      - id: check
+        name: Compare stamps with the last published run
+        env:
+          FORCE: ${{ inputs.force }}
+        run: |
+          python3 misc/optshape/tools/stamps.py \
+            --check optshape-data/optshape/versions.json \
+            --write versions.json
+
+      - id: prove
+        name: Prove
+        if: success() && steps.check.outputs.run == 'true'
+        run: make -C misc/optshape prove
+
+      - name: Publish data branch and wiki
+        if: success() && steps.check.outputs.run == 'true' && steps.prove.outcome == 'success'
+        run: |
+          set -euo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::error::GH_TOKEN is empty. Wiki publish needs the built-in GITHUB_TOKEN."
+            exit 1
+          fi
+          day=$(date -u +%F)
+          label=$(python3 misc/optshape/tools/stamps.py --short versions.json)
+          python3 misc/optshape/scripts/make_wiki.py \
+            --report misc/optshape/REPORT.md \
+            --stamps versions.json \
+            --date "$day" \
+            --output "$RUNNER_TEMP/Optshape.md"
+          fails=$(python3 misc/optshape/scripts/make_wiki.py --count-checksum-fails --report misc/optshape/REPORT.md)
+          case $fails in
+            ''|*[!0-9]*)
+              echo "::error::checksum-fail count is not a number: $fails"
+              exit 1
+              ;;
+          esac
+          data_msg="optshape ${day} ${label}"
+          wiki_msg="Refresh optshape results (${day}; ${label})"
+          if [ "$fails" -gt 0 ]; then
+            data_msg="${data_msg} checksum-fail ${fails}"
+            wiki_msg="Refresh optshape results (${day}; ${label}; checksum-fail ${fails})"
+          fi
+
+          mkdir -p optshape-data/optshape
+          cp misc/optshape/REPORT.md optshape-data/optshape/REPORT.md
+          cp misc/optshape/optshape.svg optshape-data/optshape/optshape.svg
+          cp misc/optshape/optshape-z80.svg optshape-data/optshape/optshape-z80.svg
+          cp versions.json optshape-data/optshape/versions.json
+          git -C optshape-data add \
+            optshape/versions.json \
+            optshape/REPORT.md \
+            optshape/optshape.svg \
+            optshape/optshape-z80.svg
+          data_commit=0
+          if ! git -C optshape-data diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' \
+                -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+                -C optshape-data commit -q -m "$data_msg"
+            data_commit=1
+          fi
+
+          # Push the wiki before the data branch. A refused wiki token must
+          # not record stamps, or the next run would skip and leave the wiki stale.
+          wiki_dir="$RUNNER_TEMP/optshape-wiki"
+          if ! git clone -q "https://x-access-token:${GH_TOKEN}@github.com/z88dk/z88dk-ext.wiki.git" "$wiki_dir"; then
+            echo "::error::Wiki clone with the built-in GITHUB_TOKEN failed. Publishing was not skipped and the data branch was not pushed. Fallback if org policy refuses this token: a fine-grained PAT scoped to z88dk-ext with Contents read/write, or data-branch-only publish. That fallback is a captain decision; this workflow does not switch to it."
+            exit 1
+          fi
+          cp "$RUNNER_TEMP/Optshape.md" "$wiki_dir/Optshape.md"
+          cp misc/optshape/optshape.svg "$wiki_dir/optshape-web.svg"
+          cp misc/optshape/optshape-z80.svg "$wiki_dir/optshape-z80.svg"
+          git -C "$wiki_dir" add Optshape.md optshape-web.svg optshape-z80.svg
+          if git -C "$wiki_dir" diff --cached --quiet; then
+            echo "::notice::Wiki already matches this prove. No wiki commit."
+          else
+            git -c user.name='github-actions[bot]' \
+                -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+                -C "$wiki_dir" commit -q -m "$wiki_msg"
+            if ! git -C "$wiki_dir" push -q; then
+              echo "::error::Wiki push with the built-in GITHUB_TOKEN failed. Publishing was not skipped and the data branch was not pushed. Fallback if org policy refuses this token: a fine-grained PAT scoped to z88dk-ext with Contents read/write, or data-branch-only publish. That fallback is a captain decision; this workflow does not switch to it."
+              exit 1
+            fi
+          fi
+
+          if [ "$data_commit" -eq 1 ]; then
+            if ! git -C optshape-data push -q origin HEAD:data; then
+              echo "::error::Push of the optshape data branch failed after the wiki push. The stamps were not recorded, so the next run will prove again."
+              exit 1
+            fi
+          fi
