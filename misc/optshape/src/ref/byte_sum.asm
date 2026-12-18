@@ -20,57 +20,54 @@
     INCLUDE "prologue.inc"
 
 IF __CPU_GBZ80__
-    ; add a,(hl) is 8 and inc hl is 8. jr is 8 taken or not, so a
-    ; one-byte loop is 28. Four adds share one back edge: 76/4 = 19.
-    ; The scored n is under 256, so that group loop is the published
-    ; path. Pages of 64 groups cover a non-zero high byte.
+    ; add a,(hl) is 8 and inc hl is 8. Sixteen adds share one
+    ; dec b / jr nz back edge: (16*16 + 16) / 16 = 17 cycles per
+    ; byte. One group body serves full 256-byte pages (16 groups
+    ; each) and the low-byte groups (n>>4); D counts the pages
+    ; still to run, then holds 0xFF as the low-phase mark. The
+    ; phase tests use inc/dec d so the running sum in A is never
+    ; loaded. The low 4 bits peel one byte at a time: any n, any
+    ; alignment.
 IF OPT_SPEED
     ld a, b
     or c
     jr z, bs_store
-    ld d, b
     xor a
+    ld d, b
     inc d
     dec d
-    jr z, bs_low
-bs_page:
-    ld b, 64
-bs_pq:
-    add a, (hl)
-    inc hl
-    add a, (hl)
-    inc hl
-    add a, (hl)
-    inc hl
-    add a, (hl)
-    inc hl
-    dec b
-    jr nz, bs_pq
+    jr z, bs_lowsetup
     dec d
-    jr nz, bs_page
-bs_low:
+    ld b, 16
+bs_body:
+    REPT 16
+        add a, (hl)
+        inc hl
+    ENDR
+    dec b
+    jr nz, bs_body
+    inc d
+    jr z, bs_peel0
+    dec d
+    jr z, bs_lowsetup
+    dec d
+    ld b, 16
+    jr bs_body
+bs_lowsetup:
+    ld d, 0xFF
     ld b, c
+    srl b
+    srl b
     srl b
     srl b
     jr z, bs_peel0
-bs_lq:
-    add a, (hl)
-    inc hl
-    add a, (hl)
-    inc hl
-    add a, (hl)
-    inc hl
-    add a, (hl)
-    inc hl
-    dec b
-    jr nz, bs_lq
+    jr bs_body
 bs_peel0:
-    ld b, c
-    ld c, a
-    ld a, b
-    and 3
-    ld b, a
+    ld d, a
     ld a, c
+    and 15
+    ld b, a
+    ld a, d
     jr z, bs_store
 bs_peel:
     add a, (hl)
