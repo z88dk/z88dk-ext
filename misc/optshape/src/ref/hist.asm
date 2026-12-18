@@ -8,7 +8,10 @@
 ;
 ; Speed: DE keeps the destination base. The bin address is base plus
 ; the masked byte, for any n and any alignment. One push/pop holds
-; the source pointer across that add.
+; the source pointer across that add. On gbz80 a zero high byte
+; counts down in B alone (the wide path keeps the 16-bit count);
+; both paths step the bin address with ld h,0 / add hl,de, so the
+; fast path is general for any alignment too.
 
     INCLUDE "prologue.inc"
 
@@ -18,7 +21,22 @@ IF OPT_SPEED
     ld a, b
     or c
     jr z, hist_gb_done
-hist_gb:
+    ld a, b
+    or a
+    jr nz, hist_gb_wide
+    ld b, c
+hist_gb_fast:
+    ld a, (hl+)
+    and 15
+    push hl
+    ld l, a
+    ld h, 0
+    add hl, de
+    inc (hl)
+    pop hl
+    djnz hist_gb_fast
+    jr hist_gb_done
+hist_gb_wide:
     ld a, (hl+)
     and 15
     push hl
@@ -30,7 +48,7 @@ hist_gb:
     dec bc
     ld a, b
     or c
-    jr nz, hist_gb
+    jr nz, hist_gb_wide
 hist_gb_done:
 ELSE
     ld b, c
