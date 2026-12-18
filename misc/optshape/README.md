@@ -339,4 +339,59 @@ src/ref/              per-CPU, per-ABI reference asm
 REPORT.md             last prove run
 optshape.svg          speed and minsize radars from that report
 optshape-z80.svg      z80 speed web and size web from that report
+tools/build-sdcc.sh   SDCC trunk build used by the daily action
+tools/build-ticks.sh  host z88dk-ticks and z88dk-z80asm from the pin
+tools/z88dk-host.commit
+                      z88dk commit those host tools are built from
+tools/setup-z88dk.sh  docker zcc shim and extracted math32 libraries
+tools/stamps.py       compare compiler stamps with the data branch
+scripts/make_wiki.py  wiki Optshape.md from REPORT.md
+wiki/Optshape.template.md
+                      page template for that generator
 ```
+
+## Daily run
+
+`.github/workflows/optshape-daily.yml` is the scheduled prove. It runs
+at 00:37 UTC on a public `ubuntu-24.04` runner, and it can be started
+by hand with the `force` input.
+
+The action gathers four sources. llvm-z80 is the `nightly` release
+asset `LLVM-Z80-nightly-Linux-X64.tar.xz`. SDCC is a build of
+`llvm-z80/sdcc` branch `trunk`, z80 and sm83 ports only, cached by the
+trunk SHA and `tools/build-sdcc.sh`. uc80 and um80 are the current PyPI
+wheels, installed into a virtualenv. z88dk is the `z88dk/z88dk:latest`
+image: `zcc` is a `docker run` shim that mounts the workspace at the
+same absolute path, and the math32 libraries are copied out of the
+image so `z88dk_root()` and `has_math32()` see them beside that shim.
+`z88dk-ticks` and `z88dk-z80asm` are built on the host from the commit
+in `tools/z88dk-host.commit`. That pin is z88dk master
+`e6a7463ff69fe7b03bc7caa6c8d8af140b4730c7` (2026-12-18). The z80-bench
+ticks pin `c16b712625c3379b168409a3eb003220b2a7563b` (2026-10-09) was
+1445 commits behind master, so it was not reused.
+
+`tools/stamps.py` records the image digest, the in-image `zcc` version,
+the llvm-z80 version and commit, the SDCC trunk SHA, the uc80, um80,
+uc_core and upeepz80 versions, the host-tool pin, and this repo's HEAD.
+It compares that file with `optshape/versions.json` on the `data`
+branch. When the stamps and HEAD match and `force` is not set, the
+action skips the prove and does not publish.
+
+A changed or forced run is `make -C misc/optshape prove` with
+`OPTSHAPE_SDCC` pointing at the trunk `sdcc`. A non-zero prove
+publishes nothing. On success the action commits `versions.json`,
+`REPORT.md` and both SVGs on the `data` branch, and pushes a generated
+wiki page. `scripts/make_wiki.py` renders `Optshape.md` from
+`wiki/Optshape.template.md`. The wiki copy of `optshape.svg` is named
+`optshape-web.svg`.
+
+The action uses the built-in `GITHUB_TOKEN` with `contents: write`. It
+does not use an organisation secret, a personal access token, or a
+GitHub App. Two limits are known. The wiki push with that token has not
+been tried yet: the first `workflow_dispatch` with `force` on master,
+after this workflow is on master, is that smoke test. If the token is
+refused, the run fails and names the fallback (a fine-grained PAT for
+this repo, or publishing only the data branch) instead of skipping the
+publish. A day with unchanged compilers and an unchanged HEAD skips the
+prove and leaves the wiki as it is. A checksum failure still publishes,
+with a score of 0, and the commit message counts those cells.
