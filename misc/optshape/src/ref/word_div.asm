@@ -4,12 +4,58 @@
 ; (byte & 15) + 1, which is 1..16 and is not a constant. The two
 ; result bytes are the checksum.
 ;
-; The divider is the same sixteen restoring steps as const-div, with
-; the divisor in C. It lives in code_lib. Speed keeps one sequence.
-; The sdcccall(1) size body is a separate shorter loop: the shared
-; prologue plus two jp instructions is larger than llvm-z80 -Oz.
+; Speed: sixteen restoring steps unrolled in the kernel
+; (divc_steps.inc), divisor in C. The steps preserve DE (the
+; source pointer across the divide) and touch no step counter,
+; so the loop needs no call and only the count push/pop the
+; divisor in C forces. The kernel stays inside the speed budget
+; the size reference sets.
+;
+; Size: the same sixteen steps as a code_lib helper (ref_divc)
+; behind a call. The sdcccall(1) size body is a separate shorter
+; loop around the same helper, because the shared prologue plus
+; two jp instructions was larger than llvm-z80 -Oz.
 
-IF OPT_SPEED | !ABI_SDCC1
+IF OPT_SPEED
+
+    INCLUDE "prologue.inc"
+
+    ld de, 1
+wd_loop:
+    ld a, b
+    or c
+    jp z, wd_store
+    ld a, (hl)
+    inc hl
+    push bc
+    ld c, a
+    add a, e
+    ld e, a
+    ld a, d
+    adc a, 0
+    ld d, a
+    ld a, c
+    and 15
+    inc a
+    ld c, a
+    ex de, hl
+    xor a
+    INCLUDE "divc_steps.inc"
+    ex de, hl
+    pop bc
+    dec bc
+    jp wd_loop
+wd_store:
+    pop hl
+    ld (hl), e
+    inc hl
+    ld (hl), d
+
+    INCLUDE "epilogue.inc"
+
+ELSE
+
+IF !ABI_SDCC1
 
     INCLUDE "prologue.inc"
 
@@ -93,6 +139,7 @@ wd_sz_store:
 
 ENDIF
 
+ENDIF
     SECTION code_lib
 
 ; HL = HL / C. C is 1..16. DE is preserved.

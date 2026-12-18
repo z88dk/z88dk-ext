@@ -4,12 +4,69 @@
 ; is n >> 1, so an odd trailing byte is left alone. Words are loaded
 ; a byte at a time.
 ;
-; The divider is sixteen restoring steps with the divisor baked in
-; as cp 10. It lives in code_lib, so the kernel bytes are the loop
-; and the call. One sequence is both goals: a generic helper call is
-; the same size and many times slower, and inlining the sixteen steps
-; does not fit in front of that once the call is the size reference.
-; The routine is general for any n and any alignment.
+; Size: sixteen restoring steps with the divisor baked in as
+; cp 10, in a code_lib helper the kernel calls. One call per word
+; is the shortest shape.
+;
+; Speed: the thirteen restoring steps that can change the result,
+; unrolled in the kernel (div10_steps.inc). The top three dividend
+; bits never reach the divisor, so they become the initial
+; remainder and a threefold shift of the dividend instead of
+; three loop trips, and there is no call, return or step counter
+; in the per-word cost. The kernel stays inside the speed budget
+; the size reference sets. General for any n and any alignment.
+
+IF OPT_SPEED
+
+    INCLUDE "prologue.inc"
+
+    pop de
+    or a
+    ld a, b
+    rra
+    ld b, a
+    ld a, c
+    rra
+    ld c, a
+cd_loop:
+    ld a, b
+    or c
+    jp z, cd_done
+    push bc
+    ld c, (hl)
+    inc hl
+    ld b, (hl)
+    inc hl
+    push hl
+    ld l, c
+    ld h, b
+    ld a, h
+    or a
+    rra
+    rra
+    rra
+    rra
+    rra
+    and 7
+    add hl, hl
+    add hl, hl
+    add hl, hl
+    INCLUDE "div10_steps.inc"
+    ex de, hl
+    ld (hl), e
+    inc hl
+    ld (hl), d
+    inc hl
+    ex de, hl
+    pop hl
+    pop bc
+    dec bc
+    jp cd_loop
+cd_done:
+
+    INCLUDE "epilogue.inc"
+
+ELSE
 
     INCLUDE "prologue.inc"
 
@@ -69,3 +126,5 @@ ELSE
     jp nz, ref_div10_bit
 ENDIF
     ret
+
+ENDIF

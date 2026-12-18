@@ -1,22 +1,25 @@
 ; lib-memcpy reference.
 ;
-; Size, zsdcc: pop the destination and call the byte copy in code_lib.
-; Size, smallc: the 17-byte sccz80 -O3 call of _memcpy. A 3-byte
-; jp _memcpy would pull the 8080 speed budget under the pair-copy body.
-; The copy body is code_lib, so it is not kernel bytes.
+; Size, every ABI: a tail jump to _memcpy in code_lib. The kernel
+; entry stack (or registers for sdcccall(1)) is already _memcpy's
+; argument shape on all three ABIs, so three bytes is the shortest
+; correct sequence there is. The copy body is code_lib, so it is
+; not kernel bytes.
 ;
 ; Speed, z80: ldir. n = 0 is skipped, because ldir of length 0
-; copies 65536 bytes.
+; copies 65536 bytes. sdcccall(1) keeps the tail jump for speed
+; too: the incoming registers are already _memcpy's convention,
+; and inlining ldir behind the shared prologue is larger and, at
+; n = 247, slower.
 ;
-; Speed, 8080 and 8085: one odd byte, then one stack pair per
-; trip. The caller's SP is saved with ld (nn), sp and restored.
-; Two pairs per trip is the screen-copy body and does not fit this
-; budget: the size reference is a call, so the allowance is smaller.
-; Any n, any alignment. A straight line of ldi is not this reference.
-;
-; sdcccall(1) enters with HL = dst, DE = src and n stacked, which is
-; already _memcpy's convention. A tail jump is 3 bytes. Inlining ldir
-; behind the shared prologue is larger and, at n = 247, slower.
+; Speed, 8080 and 8085 (smallc and zsdcc ABI shapes behind the
+; shared prologue): the count is halved first, so the shift carry
+; is the odd byte; one leading byte when n is odd, then one stack
+; pair per trip. The caller's SP is saved with ld (nn), sp and
+; restored. Any n, any alignment. A straight line of pairs is
+; not this reference.
+
+IF OPT_SPEED | ABI_SDCC1
 
 IF ABI_SDCC1
     SECTION code_compiler
@@ -26,14 +29,9 @@ _kernel:
     jp _memcpy
 ELSE
 
-; smallc size is the 17-byte sccz80 -O3 call. A 3-byte jp _memcpy
-; would pull the 8080 speed budget under the pair-copy body.
-IF OPT_SPEED | !ABI_SMALLC
-
     INCLUDE "prologue.inc"
 
     pop de
-IF OPT_SPEED
 IF __CPU_Z80
     ld a, b
     or c
@@ -41,19 +39,6 @@ IF __CPU_Z80
     ldir
 mc_z80_done:
 ELSE
-    ld a, c
-    and 1
-    jp z, mc_even
-    ld a, (hl)
-    ld (de), a
-    inc hl
-    inc de
-    dec bc
-mc_even:
-    ld a, b
-    or c
-    jp z, mc_speed_done
-    ld (mc_spsave), sp
     or a
     ld a, b
     rra
@@ -61,6 +46,16 @@ mc_even:
     ld a, c
     rra
     ld c, a
+    jp nc, mc_even
+    ld a, (hl)
+    ld (de), a
+    inc hl
+    inc de
+mc_even:
+    ld a, b
+    or c
+    jp z, mc_speed_done
+    ld (mc_spsave), sp
     ld sp, hl
 IF __CPU_8085__
 mc85_pair:
@@ -90,36 +85,15 @@ ENDIF
     ld sp, hl
 mc_speed_done:
 ENDIF
-ELSE
-    call ref_memcpy_slow
-ENDIF
 
     INCLUDE "epilogue.inc"
 
-IF OPT_SPEED
-IF __CPU_Z80
-ELSE
+IF !__CPU_Z80
     SECTION bss
 mc_spsave:
     defw 0
 ENDIF
-ELSE
-    SECTION code_lib
-; HL = src, DE = dst, BC = n.
-ref_memcpy_slow:
-    ld a, b
-    or c
-    ret z
-ref_memcpy_byte:
-    ld a, (hl)
-    ld (de), a
-    inc hl
-    inc de
-    dec bc
-    ld a, b
-    or c
-    jp nz, ref_memcpy_byte
-    ret
+
 ENDIF
 
 ELSE
@@ -127,18 +101,7 @@ ELSE
     SECTION code_compiler
     PUBLIC _kernel
     EXTERN _memcpy
-    EXTERN l_g2intspsp
-    EXTERN l_gint6sp
 _kernel:
-    ld hl, 6
-    call l_g2intspsp
-    call l_gint6sp
-    push hl
-    call _memcpy
-    pop bc
-    pop bc
-    pop bc
-    ret
+    jp _memcpy
 
-ENDIF
 ENDIF

@@ -7,6 +7,8 @@ The proposal text is the design. This tree is the first slice of that
 design: fourteen base tasks plus fadd and fdiv, three CPUs, speed and size references, two seeds,
 and a score whose ceiling is 100.
 
+![optshape speed and minsize radars](optshape.svg)
+
 It does not use a z88dk makefile and it does not need the z88dk source
 tree. `zcc`, `z88dk-z80asm` and `z88dk-ticks` must be on `PATH`.
 
@@ -72,6 +74,15 @@ published beside the slice index, and only where both were scored. A 0
 in a group makes that index 0. The report names the lowest task. A CPU
 with no math32 product is `no float`, not 0.
 
+80cc scores 0.0 on switch-op and word-div at every preset in the
+committed report, which zeroes its slice index. Both are 80cc
+miscompilations in this tree, not harness faults (sccz80 shares the
+ABI, harness and helpers and passes both): word-div's exit block
+stores the accumulator low byte through the source end pointer,
+leaving `dst[0]` at its prefill, and switch-op's jump-table arms read
+the accumulator through HL after HL has been loaded with the arm
+address. The cells are scored 0 like any checksum fail.
+
 ## Tasks
 
 | Task | Kernel | Reference |
@@ -83,13 +94,13 @@ with no math32 product is `no float`, not 0.
 | isort | `spm_sort` of 20 `struct cvu_sprite`, then the stdcbench Y update `n` times | size: inlined Coleco key, key in C and shift index in B. Speed: 20-byte key table, filled once and rewritten after each Y store |
 | huffman | iterative `cvu_get_huffman`, `n` symbols | register-resident walk for both goals. z80 `srl`; 8080 and 8085 `rrca` |
 | rle | `cvu_get_rle`, `n` output bytes | inlined input, `left` in C, escape in memory. One sequence for both goals |
-| switch-op | eight-way `switch` on `src[i] & 7`, accumulator stored at `dst[0]` | speed: jump table in `code_compiler`. Size: compare chain |
+| switch-op | eight-way `switch` on `src[i] & 7`, accumulator stored at `dst[0]` | compare chain for both goals. A jump table measured slower (38372 T) and larger (120 bytes) than the chain (31905 T, 117 bytes) on z80 smallc, and loses on 8080 and 8085 the same way |
 | indirect | eight function pointers, the same operations as switch-op | the switch-op body. A compiler that keeps the eight calls scores below it |
-| word-div | `acc = (acc + src[i]) / ((src[i] & 15) + 1)`, `acc` starts at 1 | sixteen restoring steps, divisor in C, divider in `code_lib` |
-| const-div | little-endian `uint16` words divided by 10 | the same divider with the constant 10 |
+| word-div | `acc = (acc + src[i]) / ((src[i] & 15) + 1)`, `acc` starts at 1 | speed: sixteen restoring steps unrolled in the kernel, divisor in C. Size: the same steps as a `code_lib` helper behind a call |
+| const-div | little-endian `uint16` words divided by 10 | speed: thirteen unrolled restoring steps (top three dividend bits become the initial remainder). Size: a `code_lib` helper call with `cp 10` |
 | hist-rmw | `dst[src[i] & 15]++` | speed: `inc (hl)` at base + bin. Size: page-aligned bin in L |
-| stride-store | `dst[k] = 0` for `k = 0, stride, ...` while `k < n`, stride `(src[0] & 7) + 1` | one loop for both goals. Bytes the stride skips stay the complement |
-| lib-memcpy | calls `memcpy` | size: a call of the byte copy in `code_lib`. sdcccall(1) size and speed: `jp _memcpy`. Other z80 speed: `ldir`, n = 0 skipped. 8080/8085 speed: one odd byte, then one stack pair per trip |
+| stride-store | `dst[k] = 0` for `k = 0, stride, ...` while `k < n`, stride `(src[0] & 7) + 1` | speed: counted stride-1 loop behind one runtime compare, general loop for any other stride. Size: the general loop alone. Bytes the stride skips stay the complement |
+| lib-memcpy | calls `memcpy` | size: three-byte tail jump `jp _memcpy` on every ABI (the entry shape already matches). sdcccall(1) speed: the same jump. Other z80 speed: `ldir`, n = 0 skipped. 8080/8085 speed: count halved so the shift carry is the odd byte, one leading byte, then one stack pair per trip |
 | fadd | 32 runtime `float` additions, `s[i] + s[32 + i]` | `m32_fsadd_callee` plus the call setup, both goals |
 | fdiv | 32 runtime `float` divisions, divisor not zero | `m32_fsdiv_callee` plus the call setup, both goals |
 
@@ -139,8 +150,9 @@ with 2048-byte buffers at offset 1 mod 256 and checks n = 1, 2, 7,
 64, 255, 256, 257, 512 and 1024 at seed `0x1357`. z80 screen-copy's
 size reference is `ldir`, which is already general, so it is the
 speed reference too. isort's size reference inlines the Coleco key
-and its speed reference is the key table. huffman, rle, fadd and
-fdiv each use one sequence for both goals, so that sequence is general.
+and its speed reference is the key table. huffman, rle, fadd,
+fdiv, switch-op and indirect each use one sequence for both
+goals, so that sequence is general.
 
 Byte-sum, isort, rle, hist-rmw and word-div are the compute tasks checked by slope
 remainder. Library and I/O tasks are exempt. Screen-copy is not in
