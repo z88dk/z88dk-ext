@@ -12,8 +12,10 @@
 ;
 ; % 20 is a running counter, % 8 is AND 7 of the low byte of i, which
 ; is i % 8 for every uint16 i. i and n are full 16-bit counts. jp is
-; used on every CPU (jr and djnz are not 8080 or 8085 instructions; a
-; taken jp is also cheaper than a taken jr on z80).
+; used on z80, 8080 and 8085 (jr and djnz are not 8080 or 8085
+; instructions; a taken jp is also cheaper than a taken jr on z80).
+; On gbz80 a taken jp costs more than a taken jr, so the hot
+; is_while / is_place / is_sfor jumps are jr there.
 ;
 ; The Coleco Y key (stored byte + 32) is inlined at both sort sites
 ; of the size body. BC is free inside is_sort, so the key lives in C
@@ -229,7 +231,11 @@ ENDIF
 is_while:
     ld a, b
     or a
+IF __CPU_GBZ80__
+    jr z, is_place
+ELSE
     jp z, is_place
+ENDIF
     dec hl
     ld a, (hl)
     push hl
@@ -256,13 +262,21 @@ ELSE
     cp e
 ENDIF
     pop hl
+IF __CPU_GBZ80__
+    jr nc, is_back
+ELSE
     jp nc, is_back
+ENDIF
     ld a, (hl)
     inc hl
     ld (hl), a
     dec hl
     dec b
+IF __CPU_GBZ80__
+    jr is_while
+ELSE
     jp is_while
+ENDIF
 is_back:
     inc hl
 is_place:
@@ -271,7 +285,11 @@ is_place:
     ld a, (so_i)
     inc a
     ld (so_i), a
+IF __CPU_GBZ80__
+    jr is_sfor
+ELSE
     jp is_sfor
+ENDIF
 
     SECTION bss
 is_sprites:
