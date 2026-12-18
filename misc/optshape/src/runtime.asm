@@ -51,20 +51,32 @@ strlen_done:
     ret
 ELSE
 _strlen:
+IF __CPU_GBZ80__
+    ld hl, sp+2
+ELSE
     ld hl, 2
     add hl, sp
+ENDIF
     ld a, (hl)
     inc hl
     ld h, (hl)
     ld l, a
     ld de, 0
 strlen_loop:
+IF __CPU_GBZ80__
+    ld a, (hl+)
+    or a
+    jr z, strlen_done
+    inc de
+    jr strlen_loop
+ELSE
     ld a, (hl)
     or a
     jp z, strlen_done
     inc hl
     inc de
     jp strlen_loop
+ENDIF
 strlen_done:
     ; sm83 zsdcc reads the length from DE. smallc, and zsdcc on the
     ; other CPUs, read it from HL.
@@ -72,7 +84,8 @@ strlen_done:
         IF ABI_ZSDCC
             ; Length is already in DE.
         ELSE
-            ex de, hl
+            ld h, d
+            ld l, e
         ENDIF
     ELSE
         ex de, hl
@@ -941,7 +954,8 @@ ENDIF
 ENDIF
 
 ; memcpy for the three ABIs. The body is code_lib, so a call is not
-; kernel bytes. z80 uses ldir. 8080 and 8085 walk a byte at a time.
+; kernel bytes. z80 uses ldir. 8080, 8085 and gbz80 walk a byte at
+; a time (gbz80 with the native sp-relative loads and jr).
 ; n = 0 copies nothing.
 
     SECTION code_lib
@@ -951,8 +965,12 @@ IF ABI_SMALLC
     PUBLIC _memcpy_callee
     defc _memcpy_callee = _memcpy
 _memcpy:
+IF __CPU_GBZ80__
+    ld hl, sp+2
+ELSE
     ld hl, 2
     add hl, sp
+ENDIF
     ld c, (hl)
     inc hl
     ld b, (hl)
@@ -965,7 +983,14 @@ _memcpy:
     inc hl
     ld h, (hl)
     ld l, a
+IF __CPU_GBZ80__
+    push de
+    ld d, h
+    ld e, l
+    pop hl
+ELSE
     ex de, hl
+ENDIF
     jp ref_rt_memcpy
 ENDIF
 
@@ -977,13 +1002,21 @@ _memcpy:
     ; Caller pushed n, src, dst and pops them. ref_rt_memcpy wants
     ; HL = src, DE = dst, BC = n. Swapping here copies the complement
     ; backwards and the destination checksum never changes.
+IF __CPU_GBZ80__
+    ld hl, sp+6
+ELSE
     ld hl, 6
     add hl, sp
+ENDIF
     ld c, (hl)
     inc hl
     ld b, (hl)
+IF __CPU_GBZ80__
+    ld hl, sp+2
+ELSE
     ld hl, 2
     add hl, sp
+ENDIF
     ld e, (hl)
     inc hl
     ld d, (hl)
@@ -1013,7 +1046,11 @@ ref_rt_memcpy:
     push de
     ld a, b
     or c
+IF __CPU_GBZ80__
+    jr z, ref_rt_memcpy_done
+ELSE
     jp z, ref_rt_memcpy_done
+ENDIF
 IF __CPU_Z80
     ldir
 ELSE
@@ -1025,7 +1062,11 @@ ref_rt_memcpy_byte:
     dec bc
     ld a, b
     or c
+IF __CPU_GBZ80__
+    jr nz, ref_rt_memcpy_byte
+ELSE
     jp nz, ref_rt_memcpy_byte
+ENDIF
 ENDIF
 ref_rt_memcpy_done:
     pop hl
