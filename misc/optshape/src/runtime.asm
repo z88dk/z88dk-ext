@@ -134,6 +134,30 @@ l_gintspsp:
     ex (sp), hl
     jp (hl)
 
+; sccz80 -O3: HL is the byte offset from SP. Push the word at that
+; address and the word two bytes above it, then return. 8080 only.
+    PUBLIC l_g2intspsp
+l_g2intspsp:
+    add hl, sp
+    ld c, l
+    ld b, h
+    inc hl
+    inc hl
+    ld a, (hl)
+    inc hl
+    ld h, (hl)
+    ld l, a
+    ex (sp), hl
+    push hl
+    ld l, c
+    ld h, b
+    ld a, (hl)
+    inc hl
+    ld h, (hl)
+    ld l, a
+    ex (sp), hl
+    jp (hl)
+
 l_pint_pop:
     pop bc
     pop de
@@ -168,6 +192,23 @@ ENDIF
     ; take the dividend in HL and the divisor in DE.
 
     SECTION code_l_sccz80
+
+    ; 80cc on 8080 lowers `n >> 1` to this call. DE is the value and
+    ; HL is the count. The shift is logical. ret m is an 8080 return.
+    PUBLIC l_asr_u
+l_asr_u:
+    ex de, hl
+l_asr_u_1:
+    dec e
+    ret m
+    ld a, h
+    and a
+    rra
+    ld h, a
+    ld a, l
+    rra
+    ld l, a
+    jp l_asr_u_1
 
     PUBLIC l_div_u
     PUBLIC l_divu_16_16x8
@@ -576,8 +617,17 @@ ____sdcc_4_copy_src_mhl_dst_deix_0:
 
     PUBLIC ___fsadd
     PUBLIC ___fsdiv
+    PUBLIC ___addsf3
+    PUBLIC ___divsf3
+    PUBLIC __fadd
+    PUBLIC __fdiv
+    PUBLIC __tmp32
     EXTERN m32_fsadd_callee
     EXTERN m32_fsdiv_callee
+
+; llvm-z80 names the same sdcccall(1) soft-float entry ___addsf3.
+    defc ___addsf3 = ___fsadd
+    defc ___divsf3 = ___fsdiv
 
 ___fsadd:
     xor a
@@ -621,6 +671,38 @@ fs_sdcc_ret:
     pop de
     ret
 
+; uc80: DEHL is the left binary32 (L = byte 0, D = byte 3) and __tmp32
+; is the right one, little-endian. math32 wants the right in DEHL and
+; the left under the return address, which it drops. The result is
+; the same DEHL order uc80 stores.
+__fadd:
+    ld (fs_left), hl
+    ld (fs_left+2), de
+    ld hl, (fs_left+2)
+    push hl
+    ld hl, (fs_left)
+    push hl
+    ld hl, (__tmp32+2)
+    ld d, h
+    ld e, l
+    ld hl, (__tmp32)
+    call m32_fsadd_callee
+    ret
+
+__fdiv:
+    ld (fs_left), hl
+    ld (fs_left+2), de
+    ld hl, (fs_left+2)
+    push hl
+    ld hl, (fs_left)
+    push hl
+    ld hl, (__tmp32+2)
+    ld d, h
+    ld e, l
+    ld hl, (__tmp32)
+    call m32_fsdiv_callee
+    ret
+
     SECTION bss
 fs_left:
     defs 4
@@ -632,5 +714,212 @@ fs_ret:
     defs 2
 fs_op:
     defb 0
+__tmp32:
+    defs 4
 ENDIF
+ENDIF
+
+; memcpy for the three ABIs. The body is code_lib, so a call is not
+; kernel bytes. z80 uses ldir. 8080 and 8085 walk a byte at a time.
+; n = 0 copies nothing.
+
+    SECTION code_lib
+
+IF ABI_SMALLC
+    PUBLIC _memcpy
+    PUBLIC _memcpy_callee
+    defc _memcpy_callee = _memcpy
+_memcpy:
+    ld hl, 2
+    add hl, sp
+    ld c, (hl)
+    inc hl
+    ld b, (hl)
+    inc hl
+    ld e, (hl)
+    inc hl
+    ld d, (hl)
+    inc hl
+    ld a, (hl)
+    inc hl
+    ld h, (hl)
+    ld l, a
+    ex de, hl
+    jp ref_rt_memcpy
+ENDIF
+
+IF ABI_ZSDCC
+    PUBLIC _memcpy
+    PUBLIC _memcpy_callee
+    defc _memcpy_callee = _memcpy
+_memcpy:
+    ; Caller pushed n, src, dst and pops them. ref_rt_memcpy wants
+    ; HL = src, DE = dst, BC = n. Swapping here copies the complement
+    ; backwards and the destination checksum never changes.
+    ld hl, 6
+    add hl, sp
+    ld c, (hl)
+    inc hl
+    ld b, (hl)
+    ld hl, 2
+    add hl, sp
+    ld e, (hl)
+    inc hl
+    ld d, (hl)
+    inc hl
+    ld a, (hl)
+    inc hl
+    ld h, (hl)
+    ld l, a
+    jp ref_rt_memcpy
+ENDIF
+
+IF ABI_SDCC1
+    PUBLIC _memcpy
+    PUBLIC _memcpy_callee
+    defc _memcpy_callee = _memcpy
+_memcpy:
+    ; HL = dst, DE = src, n is stacked, callee pops n.
+    ex de, hl
+    pop af
+    pop bc
+    push af
+    jp ref_rt_memcpy
+ENDIF
+
+; HL = src, DE = dst, BC = n. HL returns the original dst.
+ref_rt_memcpy:
+    push de
+    ld a, b
+    or c
+    jp z, ref_rt_memcpy_done
+IF __CPU_Z80
+    ldir
+ELSE
+ref_rt_memcpy_byte:
+    ld a, (hl)
+    ld (de), a
+    inc hl
+    inc de
+    dec bc
+    ld a, b
+    or c
+    jp nz, ref_rt_memcpy_byte
+ENDIF
+ref_rt_memcpy_done:
+    pop hl
+    ret
+
+; sccz80 switch helper. The table is the return address: pairs of
+; code address, case value, ended by a zero address. jp so the same
+; routine assembles for the 8080.
+    SECTION code_l_sccz80
+    PUBLIC l_case
+    PUBLIC ___divuint
+
+l_case:
+    ex de, hl
+    pop hl
+l_case_loop:
+    ld c, (hl)
+    inc hl
+    ld b, (hl)
+    inc hl
+    ld a, b
+    or c
+    jp z, l_case_go
+    ld a, (hl)
+    inc hl
+    cp e
+    ld a, (hl)
+    inc hl
+    jp nz, l_case_loop
+    cp d
+    jp nz, l_case_loop
+    ld h, b
+    ld l, c
+l_case_go:
+    jp (hl)
+
+; sdcc unsigned divide. HL = dividend, DE = divisor, quotient in DE.
+___divuint:
+    call l_divu_16_16x16
+    ex de, hl
+    ret
+
+; zsdcc callee. Stack is divisor, dividend, return. Quotient in HL.
+    PUBLIC __divuint_callee
+__divuint_callee:
+    pop af
+    pop hl
+    pop de
+    push af
+    jp l_divu_16_16x16
+
+; llvm-z80 and uc80 helpers. z80 only: the multiply uses srl/sla and
+; the indirect call uses IY. Nothing on 8080 or 8085 references them.
+IF __CPU_Z80
+    PUBLIC ___udivhi3
+    PUBLIC ___mulhi3
+    PUBLIC __call_iy
+    PUBLIC __callhl
+    PUBLIC __div16
+    PUBLIC __div16b
+    PUBLIC __mod16b
+    PUBLIC __divrem
+
+; llvm-z80 compiler-rt: HL = dividend, DE = divisor, quotient in DE.
+    defc ___udivhi3 = ___divuint
+
+; llvm-z80 compiler-rt: DE = (HL * DE) mod 65536. BC is preserved.
+___mulhi3:
+    push bc
+    ld b, h
+    ld c, l
+    ld hl, 0
+    ld a, 16
+mul16_lp:
+    srl d
+    rr e
+    jp nc, mul16_no
+    add hl, bc
+mul16_no:
+    sla c
+    rl b
+    dec a
+    jp nz, mul16_lp
+    ex de, hl
+    pop bc
+    ret
+
+; Address in IY. JP leaves the return address for the callee.
+__call_iy:
+    jp (iy)
+
+; Address in HL. Same tail-call shape.
+__callhl:
+    jp (hl)
+
+; uc80: HL = DE / HL, remainder in DE. BC is preserved.
+__div16:
+    push bc
+    call l_div_u
+    ld (__divrem), de
+    pop bc
+    ret
+
+; uc80: HL = DE / L, with H = 0 on entry. Remainder in DE.
+__div16b:
+    ld h, 0
+    jp __div16
+
+; uc80: HL = DE % L.
+__mod16b:
+    call __div16b
+    ex de, hl
+    ret
+
+    SECTION bss
+__divrem:
+    defs 2
 ENDIF

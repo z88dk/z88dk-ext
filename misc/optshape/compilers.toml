@@ -4,8 +4,9 @@
 #
 # optshape reads each compiler's z80.<preset> array. sm83 rows, std,
 # nightly, latest and baseline stay so this file still matches the suite.
-# The runner drops -fframe-pointer on 8080 and 8085 (no IX). zsdcc and
-# upstream sdcc are built on z80 only; other CPUs are reported absent.
+# The runner drops -fframe-pointer on 8080 and 8085 (no IX). zsdcc,
+# upstream sdcc, llvm-z80 and uc80 are built on z80 only; other CPUs
+# are reported absent.
 
 # Flags for each compiler, per target and preset. The presets go from the
 # smallest code to the fastest: "minsize", "size", "speed" and "aggressive",

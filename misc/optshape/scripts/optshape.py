@@ -52,6 +52,13 @@ BASE_TASKS = (
     ("isort", "isort.c", "TASK_ISORT", "isort.asm", "isort.asm"),
     ("huffman", "huffman.c", "TASK_HUFFMAN", "huffman.asm", "huffman.asm"),
     ("rle", "rle.c", "TASK_RLE", "rle.asm", "rle.asm"),
+    ("switch-op", "switch_op.c", "TASK_SWITCH", "switch.asm", "switch.asm"),
+    ("indirect", "indirect.c", "TASK_INDIRECT", "indirect.asm", "indirect.asm"),
+    ("word-div", "word_div.c", "TASK_WORDDIV", "word_div.asm", "word_div.asm"),
+    ("const-div", "const_div.c", "TASK_CONSTDIV", "const_div.asm", "const_div.asm"),
+    ("hist-rmw", "hist_rmw.c", "TASK_HIST", "hist.asm", "hist.asm"),
+    ("stride-store", "stride_store.c", "TASK_STRIDE", "stride.asm", "stride.asm"),
+    ("lib-memcpy", "lib_memcpy.c", "TASK_MEMCPY", "memcpy.asm", "memcpy.asm"),
 )
 FLOAT_TASKS = (
     ("fadd", "fadd.c", "TASK_FADD", "fadd.asm", "fadd.asm"),
@@ -70,6 +77,13 @@ TASK_DEFS = (
     "TASK_RLE",
     "TASK_FADD",
     "TASK_FDIV",
+    "TASK_SWITCH",
+    "TASK_INDIRECT",
+    "TASK_WORDDIV",
+    "TASK_CONSTDIV",
+    "TASK_HIST",
+    "TASK_STRIDE",
+    "TASK_MEMCPY",
 )
 # Effective per-byte cost of the SPEED reference, in the ticks model,
 # for the 5 percent entry note. ticks - LOOP_COST * n at n=247 must sit
@@ -90,6 +104,14 @@ LOOP_COST = {
     ("rle", "z80"): 123.0,
     ("rle", "8080"): 126.0,
     ("rle", "8085"): 121.0,
+    # hist-rmw speed, inc (hl) at base+(byte & 15). Slope 98 / 96 / 97.
+    ("hist-rmw", "z80"): 98.0,
+    ("hist-rmw", "8080"): 96.0,
+    ("hist-rmw", "8085"): 97.0,
+    # word-div, sixteen restoring steps per byte. Slope 866.18 / 895.45 / 861.36.
+    ("word-div", "z80"): 866.0,
+    ("word-div", "8080"): 895.0,
+    ("word-div", "8085"): 861.0,
 }
 # Compute tasks whose speed reference must keep entry/exit under 5 percent
 # of the published ticks, measured as ticks(247) - LOOP_COST * 247.
@@ -99,7 +121,7 @@ LOOP_COST = {
 # instead: the timed n=0 run in the sweep must also stay under 5 percent.
 # fadd and fdiv run 32 library calls, not n byte steps, so the n-based
 # remainder does not describe them either.
-COMPUTE_TASKS = ("byte-sum", "isort", "rle")
+COMPUTE_TASKS = ("byte-sum", "isort", "rle", "hist-rmw", "word-div")
 # 16-node tree in the Coleco node format. None keeps the LCG byte (a symbol).
 HUFF_TREE = (
     (1, 2),
@@ -142,6 +164,7 @@ def run(argv: list[str], cwd: Path | None = None, env: dict | None = None) -> su
 
 def fail(msg: str) -> None:
     FAILURES.append(msg)
+    print(f"FAIL: {msg.splitlines()[0][:500]}", flush=True)
 
 
 def parse_toml(text: str) -> dict:
@@ -493,6 +516,32 @@ def prepare_host(seed: int, task: str, n_override: int | None = None, fill: int 
     return n, buf
 
 
+def apply_op(acc: int, op: int) -> int:
+    sel = op & 7
+    if sel == 0:
+        return (acc + 1) & 0xFF
+    if sel == 1:
+        return (acc + op) & 0xFF
+    if sel == 2:
+        return acc ^ 0x5A
+    if sel == 3:
+        return (acc << 1) & 0xFF
+    if sel == 4:
+        return (acc - 7) & 0xFF
+    if sel == 5:
+        return acc | 0x01
+    if sel == 6:
+        return acc & 0xF0
+    return (acc + 3) & 0xFF
+
+
+def op_acc(buf: list[int], n: int) -> int:
+    acc = 0
+    for i in range(n):
+        acc = apply_op(acc, buf[i])
+    return acc
+
+
 def expect_result(task: str, n: int, buf: list[int]) -> int:
     if task == "byte-sum":
         total = 0
@@ -517,6 +566,41 @@ def expect_result(task: str, n: int, buf: list[int]) -> int:
         return fold_bytes(float_output(buf, f32_add))
     if task == "fdiv":
         return fold_bytes(float_output(buf, f32_div))
+    if task in ("switch-op", "indirect"):
+        # The harness stores the accumulator byte, not a rotated fold.
+        return op_acc(buf, n)
+    if task == "hist-rmw":
+        bins = [(~buf[i]) & 0xFF for i in range(16)]
+        for i in range(n):
+            slot = buf[i] & 15
+            bins[slot] = (bins[slot] + 1) & 0xFF
+        return fold_bytes(bins)
+    if task == "const-div":
+        out = []
+        for i in range(n >> 1):
+            word = buf[2 * i] | (buf[2 * i + 1] << 8)
+            quot = word // 10
+            out.append(quot & 0xFF)
+            out.append((quot >> 8) & 0xFF)
+        return fold_bytes(out)
+    if task == "word-div":
+        acc = 1
+        for i in range(n):
+            byte = buf[i]
+            acc = (acc + byte) & 0xFFFF
+            acc //= (byte & 15) + 1
+        return fold_bytes([acc & 0xFF, (acc >> 8) & 0xFF])
+    if task == "stride-store":
+        dest = [(~buf[i]) & 0xFF for i in range(n)]
+        if n:
+            stride = (buf[0] & 7) + 1
+            k = 0
+            while k < n:
+                dest[k] = 0
+                k += stride
+        return fold_bytes(dest)
+    if task == "lib-memcpy":
+        return fold_bytes(buf[:n])
     raise SystemExit(f"unknown task {task}")
 
 
@@ -618,6 +702,30 @@ def task_self_test() -> None:
                 divisor = f32_bits(page[128 + index * 4 : 132 + index * 4])
                 if ((divisor >> 23) & 0xFF) == 0:
                     raise SystemExit(f"self-test {task} divisor {index} is zero")
+        shaped = (
+            "switch-op",
+            "indirect",
+            "word-div",
+            "const-div",
+            "hist-rmw",
+            "stride-store",
+            "lib-memcpy",
+        )
+        for task in shaped:
+            n, page = prepare_host(seed, task)
+            base = expect_result(task, n, page)
+            other_n, other = prepare_host(0xACE1 if seed == PUBLISHED_SEED else PUBLISHED_SEED, task)
+            if expect_result(task, other_n, other) == base:
+                raise SystemExit(f"self-test {task} seeds match")
+            live = False
+            for index in (0, 1, n // 2, n - 1):
+                trial = page[:]
+                trial[index] ^= 0xFF
+                if expect_result(task, n, trial) != base:
+                    live = True
+                    break
+            if not live:
+                raise SystemExit(f"self-test {task} ignored the probed bytes")
     if has_math32("no-such-cpu"):
         raise SystemExit("self-test: an unknown CPU looked like it had math32")
 
@@ -690,6 +798,37 @@ def find_sdcc() -> str | None:
     return None
 
 
+def find_llvm() -> str | None:
+    """llvm-z80 clang, not the host's system clang.
+
+    OPTSHAPE_LLVM or LLVM_Z80_BIN is the clang binary or the bin
+    directory of the LLVM-Z80 release. A clang on PATH counts only
+    when it identifies itself as llvm-z80.
+    """
+    env = os.environ.get("OPTSHAPE_LLVM") or os.environ.get("LLVM_Z80_BIN")
+    if env:
+        cand = Path(env)
+        if cand.is_dir():
+            cand = cand / "clang"
+        if cand.is_file():
+            return str(cand)
+    found = shutil.which("clang")
+    if not found:
+        return None
+    proc = subprocess.run([found, "--version"], text=True, capture_output=True)
+    text = (proc.stdout or "") + (proc.stderr or "")
+    if "llvm-z80" in text:
+        return found
+    return None
+
+
+def find_uc80() -> str | None:
+    env = os.environ.get("OPTSHAPE_UC80")
+    if env and Path(env).is_file():
+        return env
+    return shutil.which("uc80")
+
+
 def compiler_available() -> dict[str, str | None]:
     """Name -> executable or toolchain tag. None means absent."""
     out: dict[str, str | None] = {}
@@ -697,7 +836,9 @@ def compiler_available() -> dict[str, str | None]:
     for name in ("sccz80", "80cc", "zsdcc"):
         out[name] = zcc
     out["sdcc"] = find_sdcc()
-    for name in ("llvm-z80", "ez80-clang", "fcc", "hitech", "uc80", "dcc", "gb-llvm", "sdcc-4.6.0"):
+    out["llvm-z80"] = find_llvm()
+    out["uc80"] = find_uc80()
+    for name in ("ez80-clang", "fcc", "hitech", "dcc", "gb-llvm", "sdcc-4.6.0"):
         out[name] = None
     return out
 
@@ -705,15 +846,15 @@ def compiler_available() -> dict[str, str | None]:
 def abi_of(compiler: str) -> str:
     if compiler in ("sccz80", "80cc"):
         return "smallc"
-    if compiler == "zsdcc":
+    if compiler in ("zsdcc", "uc80"):
         return "zsdcc"
-    if compiler == "sdcc":
+    if compiler in ("sdcc", "llvm-z80"):
         return "sdcc1"
     raise SystemExit(compiler)
 
 
 def flags_for(table: dict, compiler: str, cpu: str, preset: str) -> list[str] | None:
-    if compiler in ("zsdcc", "sdcc", "sdcc-4.6.0") and cpu != "z80":
+    if compiler in ("zsdcc", "sdcc", "sdcc-4.6.0", "llvm-z80", "uc80") and cpu != "z80":
         return None
     if compiler not in table or f"z80.{preset}" not in table[compiler]:
         return None
@@ -782,6 +923,10 @@ def convert_sdcc(text: str) -> str:
     `_DATA` / `.ds` land in bss_compiler, not in the kernel-byte section.
     A call to a helper that sdcc did not .globl (___moduint,
     ___sdcc_enter_ix, ___sdcc_call_hl) is emitted as EXTERN.
+    `.dw` and `.db` stay in the code section. A switch jump table is
+    those words; dropping them makes `jp (hl)` leave the image, and the
+    wrap back through `bench_begin` resets the tick counter so -counter
+    never fires.
     """
     raw_lines = [raw.strip() for raw in text.splitlines()]
     defined = set()
@@ -821,6 +966,19 @@ def convert_sdcc(text: str) -> str:
             if area == "bss":
                 out.append("    defs " + line.split()[1])
             continue
+        data = re.match(r"^\.(dw|db)\b(.*)$", line)
+        if data:
+            if area == "code":
+                kind = "defw" if data.group(1) == "dw" else "defb"
+                payload = data.group(2).strip()
+                payload = re.sub(
+                    r"(\d+)\$",
+                    lambda m, fn=current_fn: f"{fn}_L{m.group(1)}",
+                    payload,
+                )
+                payload = payload.replace("#", "")
+                out.append(f"    {kind} {payload}")
+            continue
         if line.startswith("."):
             continue
         assign = re.match(r"^([A-Za-z_.][A-Za-z0-9_]*)\s*=\s*(.+)$", line)
@@ -843,8 +1001,12 @@ def convert_sdcc(text: str) -> str:
         )
         line = re.sub(r"^([A-Za-z_.][A-Za-z0-9_]*)::$", r"\1:", line)
         line = re.sub(
-            r"(-?)(\d+)\s+\(ix\)",
-            lambda m: f"(ix-{m.group(2)})" if m.group(1) else f"(ix+{m.group(2)})",
+            r"(-?)(\d+)\s+\((ix|iy)\)",
+            lambda m: (
+                f"({m.group(3)}-{m.group(2)})"
+                if m.group(1)
+                else f"({m.group(3)}+{m.group(2)})"
+            ),
             line,
         )
         # No outer parentheses: z80asm treats (expr) as an indirect
@@ -867,6 +1029,197 @@ def convert_sdcc(text: str) -> str:
         out = out[:2] + externs + out[2:]
     out.append("")
     return "\n".join(out)
+
+
+def _asm_line(text: str) -> str:
+    """Drop a trailing comment and the whitespace around the instruction."""
+    return text.split(";", 1)[0].strip()
+
+
+def convert_llvm(text: str) -> str:
+    """Rewrite llvm-z80 `clang -S` into z88dk-z80asm.
+
+    Code and the rodata jump tables stay in code_compiler, so a table
+    counts as kernel bytes. BSS and .comm do not. Dots in labels become
+    underscores (`.LBB0_1` and `L_kernel.frame`).
+    """
+    out = [
+        "; Converted from llvm-z80 clang -S into z88dk-z80asm syntax.",
+        "    SECTION code_compiler",
+    ]
+    for raw in text.splitlines():
+        line = _asm_line(raw)
+        if not line:
+            continue
+        # `.LBB0_1:` is a label. A directive never ends at the colon.
+        dotted = re.match(r"^(\.[A-Za-z0-9_.]+):$", line)
+        if dotted:
+            out.append(dotted.group(1).replace(".", "_") + ":")
+            continue
+        if line.startswith("."):
+            if line.startswith(".globl"):
+                name = line.split()[1].replace(".", "_")
+                out.append(f"    PUBLIC {name}")
+            elif line.startswith(".comm"):
+                match = re.match(r"\.comm\s+([^,\s]+)\s*,\s*(\d+)", line)
+                if match:
+                    out.append("    SECTION bss_compiler")
+                    out.append(f"{match.group(1).replace('.', '_')}:")
+                    out.append(f"    defs {match.group(2)}")
+            elif line.startswith(".bss"):
+                out.append("    SECTION bss_compiler")
+            elif line.startswith(".text") or (line.startswith(".section") and "rodata" in line):
+                out.append("    SECTION code_compiler")
+            elif line.startswith(".zero"):
+                out.append(f"    defs {line.split()[1]}")
+            elif line.startswith(".short"):
+                target = line.split()[1].replace(".", "_")
+                out.append(f"    defw {target}")
+            continue
+        if re.match(r"^[A-Za-z_][A-Za-z0-9_.]*\s*=\s*[A-Za-z_][A-Za-z0-9_.]*$", line):
+            left, right = [part.strip().replace(".", "_") for part in line.split("=", 1)]
+            out.append(f"    defc {left} = {right}")
+            continue
+        line = line.replace(".", "_")
+        if line.endswith(":"):
+            out.append(line)
+        else:
+            out.append("    " + line)
+    # z80asm rejects a call that is not defined or EXTERN in this file.
+    # Helpers (__call_iy, ___udivhi3, _memcpy) live in runtime.asm.
+    body = "\n".join(out)
+    defined_labels = set(re.findall(r"(?m)^([A-Za-z_.][A-Za-z0-9_]*):\s*$", body))
+    defined_const = set(re.findall(r"(?m)^\s*defc\s+([A-Za-z_.][A-Za-z0-9_]*)\s*=", body))
+    declared = set(re.findall(r"(?m)^\s*(?:PUBLIC|EXTERN)\s+(\S+)\s*$", body))
+    referenced = set(re.findall(r"\b(_[A-Za-z0-9_]+)\b", body))
+    missing = sorted(referenced - defined_labels - defined_const - declared)
+    if missing:
+        externs = [f"    EXTERN {name}" for name in missing]
+        out = out[:2] + externs + out[2:]
+    out.append("")
+    return "\n".join(out)
+
+
+def convert_uc80(text: str) -> str:
+    """Rewrite uc80 MACRO-80 into z88dk-z80asm.
+
+    Initialised data (the indirect-call table included) stays in
+    code_compiler so those bytes count. COMMON / ??AUTO is bss.
+    """
+    out = [
+        "; Converted from uc80 into z88dk-z80asm syntax.",
+        "    SECTION code_compiler",
+    ]
+    seen: set[str] = set()
+    for raw in text.splitlines():
+        line = _asm_line(raw)
+        if not line:
+            continue
+        low = line.lower()
+        if low in {".z80", "end"} or low.startswith("end "):
+            continue
+        head = low.split()[0]
+        if head == "public":
+            out.append("    PUBLIC " + line.split()[1])
+            continue
+        if head == "extrn":
+            name = line.split()[1]
+            if name not in seen:
+                seen.add(name)
+                out.append("    EXTERN " + name)
+            continue
+        if head == "cseg":
+            out.append("    SECTION code_compiler")
+            continue
+        if head == "dseg":
+            # The table is part of the kernel the size score should see.
+            out.append("    SECTION code_compiler")
+            continue
+        if head == "common":
+            out.append("    SECTION bss_compiler")
+            continue
+        line = line.replace("??AUTO", "uc_auto")
+        line = re.sub(r"@([A-Za-z0-9_]+)", r"ucat_\1", line)
+        # MACRO-80 LOW (sym) / HIGH (sym). Parentheses would make z80asm
+        # read the operand as an indirect address.
+        line = re.sub(
+            r"\bLOW\s*\(\s*([^)]+?)\s*\)",
+            lambda m: f"{m.group(1).strip()} & 255",
+            line,
+            flags=re.I,
+        )
+        line = re.sub(
+            r"\bHIGH\s*\(\s*([^)]+?)\s*\)",
+            lambda m: f"{m.group(1).strip()} / 256",
+            line,
+            flags=re.I,
+        )
+        low = line.lower()
+        if low.startswith("ds ") or low.startswith("ds\t"):
+            out.append("    defs " + line.split()[1])
+            continue
+        if low.startswith("dw ") or low.startswith("db "):
+            op = "defw" if low.startswith("dw") else "defb"
+            out.append(f"    {op} {line.split(None, 1)[1]}")
+            continue
+        if line.endswith(":"):
+            out.append(line)
+        else:
+            out.append("    " + line)
+    out.append("")
+    return "\n".join(out)
+
+
+def assemble_kernel(asm_path: Path, obj: Path) -> None:
+    proc = run(
+        ["z88dk-z80asm", "-mz80", "-o" + str(obj), str(asm_path)],
+        cwd=asm_path.parent,
+    )
+    if proc.returncode != 0 or not obj.is_file():
+        raise RuntimeError(
+            f"asm rejected {asm_path}\n{asm_path.read_text(errors='replace')}\n{proc.stdout}\n{proc.stderr}"
+        )
+
+
+def compile_llvm(clang: str, flags: list[str], src: Path, asm_out: Path) -> None:
+    argv = [clang, "--target=z80", "-S", "-ffreestanding", *flags, "-o", str(asm_out), str(src)]
+    proc = run(argv, cwd=asm_out.parent)
+    if proc.returncode != 0 or not asm_out.is_file():
+        raise RuntimeError(f"clang failed {' '.join(argv)}\n{proc.stdout}\n{proc.stderr}")
+    dest = asm_out.with_suffix(".z80asm")
+    dest.write_text(convert_llvm(asm_out.read_text(errors="replace")))
+    assemble_kernel(dest, asm_out.with_suffix(".o"))
+
+
+def uc80_env(exe: str) -> dict[str, str]:
+    """The PyPI install lives next to its script. Point Python at it."""
+    root = str(Path(exe).resolve().parent.parent)
+    prev = os.environ.get("PYTHONPATH", "")
+    return {"PYTHONPATH": root + (os.pathsep + prev if prev else "")}
+
+
+def compile_uc80(uc80: str, flags: list[str], src: Path, mac_out: Path) -> None:
+    # --entry keeps kernel on the stack convention (the same shape as
+    # zsdcc) while still letting uc80 pick registers for functions it
+    # can see. The runtime and crt0 stay out of this file; runtime.asm
+    # supplies the helpers the EXTRNs name.
+    argv = [
+        uc80,
+        "--entry",
+        "kernel",
+        "--no-embed-startup",
+        "--no-embed-runtime",
+        *flags,
+        "-o",
+        str(mac_out),
+        str(src),
+    ]
+    proc = run(argv, cwd=mac_out.parent, env=uc80_env(uc80))
+    if proc.returncode != 0 or not mac_out.is_file():
+        raise RuntimeError(f"uc80 failed {' '.join(argv)}\n{proc.stdout}\n{proc.stderr}")
+    dest = mac_out.with_suffix(".z80asm")
+    dest.write_text(convert_uc80(mac_out.read_text(errors="replace")))
+    assemble_kernel(dest, mac_out.with_suffix(".o"))
 
 
 def link_image(name: str, cpu: str, abi: str, task_def: str, units: list[Path], goal: str = "size", math32: bool = False, sweep: bool = False) -> tuple[Path, dict[str, int], bytearray]:
@@ -968,7 +1321,18 @@ def ticks(cpu: str, image: Path, map_path: Path, end: str, ram: Path | None, log
     if ram is not None:
         argv.extend(["-output", str(ram)])
     argv.append(str(image))
-    proc = run(argv, env=env)
+    # A jump off the image can wrap through bench_begin, which zeroes the
+    # tick counter, so -counter never fires. Bound the wall clock too.
+    log_cmd(argv)
+    merged = os.environ.copy()
+    if env:
+        merged.update(env)
+    try:
+        proc = subprocess.run(
+            argv, env=merged, text=True, capture_output=True, timeout=60
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(f"ticks timed out after 60s {' '.join(argv)}") from exc
     text = (proc.stdout or "") + (proc.stderr or "")
     if "counter limit" in text:
         return None, "counter"
@@ -1052,6 +1416,21 @@ def kernel_bytes(syms: dict[str, int]) -> int:
     return syms.get("__code_compiler_size", 0)
 
 
+def uc80_version(exe: str) -> str:
+    code = (
+        "import importlib.metadata as m\n"
+        "parts = [f'uc80 {m.version(\"uc80\")}']\n"
+        "for name in ('uc_core', 'upeepz80', 'um80'):\n"
+        "    parts.append(f'{name} {m.version(name)}')\n"
+        "print(', '.join(parts))\n"
+        "print('PyPI wheel uc80-0.10.6-py3-none-any.whl')\n"
+    )
+    proc = run([sys.executable, "-c", code], env=uc80_env(exe))
+    text = (proc.stdout or "") + (proc.stderr or "")
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    return " / ".join(lines[:2]) if lines else "uc80 (no version text)"
+
+
 def tool_text(argv: list[str]) -> str:
     proc = subprocess.run(argv, text=True, capture_output=True)
     text = (proc.stdout or "") + (proc.stderr or "")
@@ -1124,7 +1503,7 @@ def build_reference(task_name: str, task_def: str, cpu: str, abi: str, asm_name:
     }
 
 
-def build_compiler(compiler: str, sdcc: str | None, cpu: str, flags: list[str], task_name: str, c_name: str, task_def: str, abi: str) -> dict:
+def build_compiler(compiler: str, exe: str | None, cpu: str, flags: list[str], task_name: str, c_name: str, task_def: str, abi: str) -> dict:
     # c_name is part of the slug: the deliberate broken kernel is scored as
     # byte-sum but must not overwrite the real byte-sum build directory.
     slug = f"{compiler}_{cpu}_{task_name}_{Path(c_name).stem}_{'-'.join(flags) or 'noflags'}"
@@ -1133,10 +1512,20 @@ def build_compiler(compiler: str, sdcc: str | None, cpu: str, flags: list[str], 
     work_src.mkdir(parents=True, exist_ok=True)
     math32 = task_name in FLOAT_NAMES
     if compiler == "sdcc":
-        assert sdcc is not None
+        assert exe is not None
         asm = work_src / "kernel.asm"
-        compile_sdcc(sdcc, flags, KERNELS / c_name, asm)
+        compile_sdcc(exe, flags, KERNELS / c_name, asm)
         units = [SRC / "harness.asm", SRC / "runtime.asm", asm.with_suffix(".o")]
+    elif compiler == "llvm-z80":
+        assert exe is not None
+        asm = work_src / "kernel.s"
+        compile_llvm(exe, flags, KERNELS / c_name, asm)
+        units = [SRC / "harness.asm", SRC / "runtime.asm", asm.with_suffix(".o")]
+    elif compiler == "uc80":
+        assert exe is not None
+        mac = work_src / "kernel.mac"
+        compile_uc80(exe, flags, KERNELS / c_name, mac)
+        units = [SRC / "harness.asm", SRC / "runtime.asm", mac.with_suffix(".o")]
     else:
         obj = work_src / "kernel.o"
         compile_zcc(compiler, cpu, flags, KERNELS / c_name, obj, math32=math32)
@@ -1171,6 +1560,8 @@ def main() -> int:
     table = parse_toml((ROOT / "compilers.toml").read_text())
     available = compiler_available()
     sdcc = available["sdcc"]
+    llvm = available["llvm-z80"]
+    uc80 = available["uc80"]
     # ROOT is misc/optshape. parents[0] is misc, parents[1] is the repo.
     repo = ROOT.parents[1]
     head = subprocess.run(
@@ -1187,6 +1578,8 @@ def main() -> int:
         "80cc": tool_text(["z88dk-80cc"]),
         "zsdcc": tool_text(["z88dk-zsdcc", "--version"]),
         "sdcc": tool_text([sdcc, "--version"]) if sdcc else "not found",
+        "llvm-z80": tool_text([llvm, "--version"]) if llvm else "not found",
+        "uc80": uc80_version(uc80) if uc80 else "not found",
     }
 
     # Reference cache: (task, cpu, abi, asm) -> record
@@ -1353,7 +1746,7 @@ def main() -> int:
                     print(f"{compiler} {cpu} {preset} {task_name}", flush=True)
                     try:
                         built = build_compiler(
-                            compiler, sdcc, cpu, flags, task_name, c_name, task_def, abi
+                            compiler, exe, cpu, flags, task_name, c_name, task_def, abi
                         )
                     except RuntimeError as exc:
                         fail(f"build {compiler} {cpu} {preset} {task_name}: {exc}")
@@ -1474,6 +1867,9 @@ def main() -> int:
         fail("no compiler score strictly between 0 and 100")
 
     write_report(versions, git_head, ref_rows, rows, indexes, float_indexes, broken_notes, broken_score)
+    web = run([sys.executable, str(ROOT / "scripts" / "make_web.py")])
+    if web.returncode != 0:
+        fail(f"make_web failed\n{web.stdout}\n{web.stderr}")
     log_path = BUILD / "commands.txt"
     log_path.write_text("\n".join(COMMANDS) + "\n")
     shutil.copyfile(ROOT / "REPORT.md", PROOF / "REPORT.md")
@@ -1499,7 +1895,11 @@ def write_report(versions, git_head, ref_rows, rows, indexes, float_indexes, bro
     a("")
     a("This file is the proof run of the standalone example in `misc/optshape`.")
     a("The example implements the proposal in [z88dk/z88dk#3417](https://github.com/z88dk/z88dk/issues/3417).")
-    a("The base slice is byte-sum, screen-copy, serial-out, lib-strlen, isort, huffman and rle on z80, 8080 and 8085. fadd and fdiv are scored beside that index where a math32 product exists. This is not the full CPU catalogue.")
+    a(
+        "The base slice is "
+        + ", ".join(name for name, *_rest in BASE_TASKS)
+        + " on z80, 8080 and 8085. fadd and fdiv are scored beside that index where a math32 product exists. This is not the full CPU catalogue."
+    )
     a("")
     a("## Command")
     a("")
@@ -1513,12 +1913,16 @@ def write_report(versions, git_head, ref_rows, rows, indexes, float_indexes, bro
     a("")
     a("```")
     a("zcc +z80 -clib=classic -compiler=sccz80 -mz80 -O2 --opt-code-speed -c -o kernel.o src/kernels/byte_sum.c")
-    a("z88dk-z80asm -mz80 -b -m -s -Obuild -oimage.bin -I src/ref -DABI_SMALLC=1 -DABI_ZSDCC=0 -DABI_SDCC1=0 -D__CPU_Z80=1 -DOPT_SPEED=1 -DSWEEP=0 -DTASK_BYTE_SUM=1 -DTASK_SCREEN=0 -DTASK_SERIAL=0 -DTASK_STRLEN=0 -DTASK_ISORT=0 -DTASK_HUFFMAN=0 -DTASK_RLE=0 -DTASK_FADD=0 -DTASK_FDIV=0 src/harness.asm src/runtime.asm kernel.o")
+    a(
+        "z88dk-z80asm -mz80 -b -m -s -Obuild -oimage.bin -I src/ref "
+        + " ".join(f"-D{key}={value}" for key, value in defines_for("smallc", "TASK_BYTE_SUM", "z80", "speed").items())
+        + " src/harness.asm src/runtime.asm kernel.o"
+    )
     a("z88dk-ticks -mz80 -x image.map -pc 0 -start bench_begin -end bench_end -counter 999999999 image.1357.bin")
     a("z88dk-ticks -mz80 -x image.map -pc 0 -end bench_done -counter 999999999 -output seed.ram image.1357.bin")
     a("```")
     a("")
-    a("The second seed, `0xACE1`, is the same image with a different patched word and is checked, not published. Serial-out adds `-lua scripts/io_log.lua`. Upstream sdcc is `sdcc -mz80 -S` and the runner rewrites the assembly for `z88dk-z80asm`. Float tasks pass `--math32` to `zcc` and link that CPU's `math32` library. Every argv of this run is in `build/commands.txt`.")
+    a("The second seed, `0xACE1`, is the same image with a different patched word and is checked, not published. Serial-out adds `-lua scripts/io_log.lua`. Upstream sdcc is `sdcc -mz80 -S` and the runner rewrites the assembly for `z88dk-z80asm`. llvm-z80 is `clang --target=z80 -S -ffreestanding` plus the same kind of rewrite. uc80 is `uc80 --entry kernel --no-embed-startup --no-embed-runtime` plus the preset flag, rewritten the same way. Float tasks pass `--math32` to `zcc` and link that CPU's `math32` library. llvm-z80's `___addsf3` / `___divsf3` and uc80's `__fadd` / `__fdiv` are adapters onto that same library. Every argv of this run is in `build/commands.txt`.")
     a("")
     a("## Tools")
     a("")
@@ -1551,7 +1955,7 @@ def write_report(versions, git_head, ref_rows, rows, indexes, float_indexes, bro
     a("")
     a("## Compiler cells")
     a("")
-    a("Presets come from `compilers.toml` (the z80-bench table). `minsize` and `size` score against the size reference. `speed` and `aggressive` score against the speed reference. 8080 and 8085 drop `-fframe-pointer`. zsdcc uses the zsdcc stack ABI. Upstream sdcc uses sdcccall(1). sccz80 and 80cc use the smallc ABI.")
+    a("Presets come from `compilers.toml` (the z80-bench table). `minsize` and `size` score against the size reference. `speed` and `aggressive` score against the speed reference. 8080 and 8085 drop `-fframe-pointer`. zsdcc and uc80 use the zsdcc stack ABI. Upstream sdcc and llvm-z80 use sdcccall(1). sccz80 and 80cc use the smallc ABI. llvm-z80 and uc80 are z80 only; their 8080 and 8085 rows are absent.")
     a("")
     a("| Compiler | CPU | Preset | Flags | Task | Checksum | Ref ticks | Ticks | Ref bytes | Kernel bytes | Image bytes | Score | Note |")
     a("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
@@ -1570,7 +1974,7 @@ def write_report(versions, git_head, ref_rows, rows, indexes, float_indexes, bro
     a("")
     a("## Slice index")
     a("")
-    a("Geometric mean of the seven base task scores for the speed preset and the size preset. fadd and fdiv are not in this index. This is the slice index, not the 24-task base index from the proposal. Balanced is the geometric mean of those two indexes.")
+    a(f"Geometric mean of the {len(BASE_TASKS)} base task scores for the speed preset and the size preset. fadd and fdiv are not in this index. This is the slice index, not the 24-task base index from the proposal. Balanced is the geometric mean of those two indexes.")
     a("")
     a("| Compiler | CPU | Preset | Index | Note |")
     a("| --- | --- | --- | --- | --- |")
@@ -1646,7 +2050,7 @@ def write_report(versions, git_head, ref_rows, rows, indexes, float_indexes, bro
             parts.append(f"{cpu} {abi} {ticks_n} T / {nbytes} bytes{extra}")
         return "; ".join(parts)
 
-    a(f"Speed references are the fastest general sequence inside `max(4 * size_reference_bytes, size_reference_bytes + 64)` for that task, CPU and ABI that also satisfies the 5 percent entry rule at the scored n (byte-sum, isort and rle by slope remainder; huffman by its timed n=0 entry run, because its per-symbol cost depends on the stream bits). This run has {measured_cells} measured cells, {absent} absent rows and {no_float} no-float rows ({len(rows)} rows in the compiler table) and {len(FAILURES)} failures. `compilers.toml` was not retuned. A correct compiler cell faster than its reference is an oracle fault.")
+    a(f"Speed references are the fastest general sequence inside `max(4 * size_reference_bytes, size_reference_bytes + 64)` for that task, CPU and ABI that also satisfies the 5 percent entry rule at the scored n (byte-sum, isort, rle, hist-rmw and word-div by slope remainder; huffman by its timed n=0 entry run, because its per-symbol cost depends on the stream bits). This run has {measured_cells} measured cells, {absent} absent rows and {no_float} no-float rows ({len(rows)} rows in the compiler table) and {len(FAILURES)} failures. `compilers.toml` was not retuned. A correct compiler cell faster than its reference is an oracle fault.")
     a("")
     a("The speed body is correct for any uint16 n and for a buffer at any address. The proof sweep covers n = 1, 2, 7, 64, 255, 256, 257, 512 and 1024 on 2048-byte buffers at offset 1 mod 256. Size references for byte-sum, 8080/8085 screen-copy and serial-out keep the short page-aligned `inc l` loop. That loop sets the budget and is not the speed score. z80 screen-copy's size reference is `ldir`, so it is the speed reference as well. isort's size reference inlines the Coleco key; its speed reference fills a 20-byte key table once and rewrites that sprite's key after each Y store. huffman, rle, fadd and fdiv use one sequence for both goals, and that sequence is general.")
     a("")
@@ -1674,7 +2078,7 @@ def write_report(versions, git_head, ref_rows, rows, indexes, float_indexes, bro
     a("")
     a("## Review delta")
     a("")
-    a("The previous speed references for screen-copy, serial-out and 8080/8085 lib-strlen were the straight-line ceilings listed above. This run scores against the budgeted general sequences. The reference table has the new ticks and kernel bytes. Size ticks for the `inc l` loops are unchanged. z80 screen-copy size and speed are both `ldir`, with an n = 0 skip. `compilers.toml` is unchanged. This run's indexes are in the table above.")
+    a("The previous speed references for screen-copy, serial-out and 8080/8085 lib-strlen were the straight-line ceilings listed above. This run scores against the budgeted general sequences. The reference table has the new ticks and kernel bytes. Size ticks for the `inc l` loops are unchanged. z80 screen-copy size and speed are both `ldir`, with an n = 0 skip. Preset flags in `compilers.toml` were not retuned. This run's indexes are in the table above.")
     a("")
     a("## isort, Huffman and RLE")
     a("")
@@ -1706,7 +2110,7 @@ def write_report(versions, git_head, ref_rows, rows, indexes, float_indexes, bro
     a("")
     a("## fadd and fdiv")
     a("")
-    a("Each kernel does 32 binary32 operations on the runtime page: `s[i] + s[32 + i]` and `s[i] / s[32 + i]`. `n` is not the iteration count. The harness clears the sign and sets exponent 127 on all 64 floats before the call, and the checksum folds the 128 result bytes. The divisor is not zero. The seven-task slice index does not include these scores. The float index beside it is the geometric mean of the two, for compilers and CPUs that have both.")
+    a("Each kernel does 32 binary32 operations on the runtime page: `s[i] + s[32 + i]` and `s[i] / s[32 + i]`. `n` is not the iteration count. The harness clears the sign and sets exponent 127 on all 64 floats before the call, and the checksum folds the 128 result bytes. The divisor is not zero. fadd and fdiv stay out of the slice index. On the earlier nine-task slice they clustered: every compiler was paying for the same math32 call, and the library dwarfs the setup, so fdiv in particular barely separates anyone. They stay as the float index, the geometric mean of the two, so a float regression is still visible. The integer, memory and memcpy tasks are what separates the compilers.")
     a("")
     a("The reference calls `m32_fsadd_callee` or `m32_fsdiv_callee` with the right-hand value in DEHL and the left-hand value under the return address. That is the body of `l_f32_add` / `l_f32_div` and of the zsdcc callee entry. One sequence is both goals. The library section is `code_fp_math32`, so it is not kernel bytes. The timed region does not call `printf` (the runner fails the prove if a float image map references `printf`). The reference map must show the callee symbol; compiler builds are judged by the checksum, so a compiler with its own soft-float runtime scores normally instead of failing the prove. A CPU with no math32 product (neither its `newlibfiles_<cpu>.lst` nor a built `math32*.lib`) is `no float`, not 0. z80, 8080 and 8085 each have a product in this tree, and the three products agreed on both seeds. The host add is math32's jam-sticky add. The host divide is binary32 round-ties-even. fadd and fdiv are not in the 5 percent check: the loop runs 32 times, and one math32 call dwarfs the back-edge.")
     a("")
@@ -1714,9 +2118,62 @@ def write_report(versions, git_head, ref_rows, rows, indexes, float_indexes, bro
     a("")
     a("Upstream sdcc 4.6 sdcccall(1) passes the left float with DE holding the low word and the right float on the stack. z88dk's `___fsadd` expects both operands on the stack and the other register order. `runtime.asm` supplies `___fsadd` and `___fsdiv` that adapt the sdcc call and jump into `m32_fsadd_callee` / `m32_fsdiv_callee`. zsdcc calls the callee symbols in the math32 library directly. The previous report, before these two tasks, had 224 measured cells, 24 absent rows and 248 compiler-table rows.")
     a("")
+    a("## switch-op, indirect, word-div, const-div, hist-rmw, stride-store, lib-memcpy")
+    a("")
+    a("These seven joined the base index. Each one is a lowering the float tasks do not exercise: a dense switch, a call through a table, an unsigned divide by a runtime divisor in 1..16, an unsigned divide by the constant 10, a 16-bin histogram update, a data-dependent stride store, and a call to memcpy. The C is in `src/kernels`. The references are general for any uint16 n except the hist-rmw size loop, which keeps a page-aligned `inc l` body the way byte-sum's size loop does. That size loop sets the budget and is not swept.")
+    a("")
+    a("switch-op and indirect share one body (`src/ref/op8.inc`). The speed body is a jump table after the return, still in `code_compiler`. The size body is a compare chain, which is shorter than the table and still walks a 16-bit count. indirect's reference is that same devirtualised body: a compiler that keeps the eight calls scores below it. The checksum is the accumulator byte at `dst[0]`.")
+    a("")
+    a("const-div and word-div call a 16-step restoring divider in `code_lib` (`ref_div10` with the divisor baked into `cp 10`, `ref_divc` with the divisor in C). const-div is one sequence for both goals. word-div speed is that same shape on every ABI. The sdcccall(1) size body is a shorter loop around the same `ref_divc`, because the shared prologue plus two `jp` instructions was larger than llvm-z80 `-Oz`. A generic helper is the same size and much slower, and inlining the sixteen steps does not fit in front of the call once that call is the size reference. const-div loads each little-endian word a byte at a time and divides `n >> 1` words, so an odd trailing byte stays the complement prefill and the fold length is `n` with the low bit cleared. word-div starts at 1, adds each byte, divides by `(byte & 15) + 1`, and folds the two accumulator bytes.")
+    a("")
+    a("hist-rmw speed keeps the destination base in DE and does `inc (hl)` at `base + (byte & 15)`. The size body uses H as the page and L as the bin. The bins start as the complement prefill, and the fold is always 16 bytes. stride-store writes 0 at `dst`, `dst+stride`, ... while the index stays below n, with `stride = (src[0] & 7) + 1`. Untouched bytes stay the complement, and the fold is n bytes. One sequence is both goals. lib-memcpy's size reference is a call of the byte copy in `code_lib`, except sdcccall(1), where both goals are `jp _memcpy` (the incoming registers are already that convention, and the inlined `ldir` prologue was larger and slower). The other z80 speed references are `ldir` with n = 0 skipped. 8080 and 8085 copy one leading byte when n is odd, then one stack pair per trip. The fold is the n destination bytes.")
+    a("")
+    a(f"Reference speed at n = {n_pub}, both seeds passing: switch-op {ref_text('switch-op')}. indirect {ref_text('indirect')}. word-div {ref_text('word-div')}. const-div {ref_text('const-div')}. hist-rmw {ref_text('hist-rmw')}. stride-store {ref_text('stride-store')}. lib-memcpy {ref_text('lib-memcpy')}.")
+    a("")
+    a(
+        "switch-op, indirect and stride-store are not in the 5 percent slope check. The opcode and the stride change the per-byte cost, so one LOOP_COST does not describe them. "
+        + "The compute tasks checked by slope remainder are "
+        + ", ".join(COMPUTE_TASKS)
+        + ". A new task is on that list only when ticks(247) - slope * 247 on the published seed is at least 0 and under 5 percent."
+    )
+    a("")
+    a("## llvm-z80 and uc80")
+    a("")
+    a("llvm-z80 is the prebuilt clang from the LLVM-Z80 23.1.6-r1 Linux-X64 release tarball, taken from `OPTSHAPE_LLVM` or `LLVM_Z80_BIN` (a directory or the clang binary). A clang on `PATH` counts only when its version text says llvm-z80. uc80 is the PyPI wheel `uc80-0.10.6-py3-none-any.whl` (uc80 0.10.6), taken from `OPTSHAPE_UC80` or `PATH`. The runner sets `PYTHONPATH` from the directory that contains that script. Neither compiler is built from source. `compilers.toml` was not retuned.")
+    a("")
+    a("llvm-z80 does not accept `__sfr __at`. serial-out for that compiler is the inline `out (0xd0), a` noted on [z88dk/z88dk#3417](https://github.com/z88dk/z88dk/issues/3417). uc80 accepts `__sfr __at(0xD0)`. Both are linked with this harness rather than their own startup, so the cells are this slice's measurement, not a replay of another harness.")
+    a("")
+    a("The comment on that issue published an llvm-z80 -O2 speed row and an -Os size row for the original nine tasks (byte-sum, isort, huffman, rle, lib-strlen, fadd, fdiv, screen-copy, serial-out), with indexes 37.2 and 65.0. Those nine are still in this slice, so the cells below are the same tasks on this tree. A difference is a different reference or a different runtime adapter, and it is the number this prove measured.")
+    a("")
+    published_speed = {
+        "byte-sum": 56.6, "isort": 48.7, "huffman": 28.3, "rle": 21.3,
+        "lib-strlen": 50.5, "fadd": 58.5, "fdiv": 91.5, "screen-copy": 36.6, "serial-out": 32.4,
+    }
+    published_size = {
+        "byte-sum": 78.6, "isort": 74.0, "huffman": 48.4, "rle": 38.8,
+        "lib-strlen": 85.7, "fadd": 86.7, "fdiv": 86.7, "screen-copy": 91.3, "serial-out": 57.1,
+    }
+    a("| Task | #3417 speed -O2 | This speed | #3417 size -Os | This size |")
+    a("| --- | --- | --- | --- | --- |")
+
+    def cell_score(preset: str, task: str) -> str:
+        for row in rows:
+            if row.get("compiler") == "llvm-z80" and row.get("cpu") == "z80" and row.get("preset") == preset and row.get("task") == task:
+                score = row.get("score")
+                if isinstance(score, float):
+                    return fmt_num(score)
+                return row.get("note") or ""
+        return ""
+
+    for task_name, published in published_speed.items():
+        a(
+            f"| {task_name} | {fmt_num(published)} | {cell_score('speed', task_name)} | "
+            f"{fmt_num(published_size[task_name])} | {cell_score('size', task_name)} |"
+        )
+    a("")
     a("## What this run does not claim")
     a("")
-    a("The other catalogue tasks (word-xor, library memcpy, io-order, and the rest) are not in this slice. The benchmark runner in z88dk and the wiki diagram are not in this slice. vm1, gbz80 and the z80-superset rows are not in this slice; 8085 is the non-main row. llvm-z80, ez80-clang, fcc, hitech, uc80, dcc and gb-llvm are in the preset table and were not installed here, so they are absent rather than zero. No `memory_write` log is collected; the screen-copy deletion check is the complement prefill.")
+    a("The rest of the catalogue (word-xor, long-shift, byte-mul, pred-count, field-churn, array-struct, frame-array, lib-qsort, lib-sprintf, lib-ldiv, parallel-out, io-order) is not in this slice. vm1, gbz80 and the z80-superset rows are not in this slice; 8085 is the non-main row. ez80-clang, fcc, hitech, dcc, gb-llvm and the sdcc 4.6.0 baseline are in the preset table and were not installed here, so they are absent rather than zero. No `memory_write` log is collected; the screen-copy deletion check is the complement prefill.")
     a("")
     (ROOT / "REPORT.md").write_text("\n".join(lines) + "\n")
 

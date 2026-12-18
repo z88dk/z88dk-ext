@@ -4,7 +4,7 @@ This directory is a standalone working example of the optshape
 compiler-lowering benchmark proposed in
 [z88dk/z88dk#3417](https://github.com/z88dk/z88dk/issues/3417).
 The proposal text is the design. This tree is the first slice of that
-design: seven base tasks plus fadd and fdiv, three CPUs, speed and size references, two seeds,
+design: fourteen base tasks plus fadd and fdiv, three CPUs, speed and size references, two seeds,
 and a score whose ceiling is 100.
 
 It does not use a z88dk makefile and it does not need the z88dk source
@@ -31,10 +31,12 @@ when it assembles a speed reference and `OPT_SPEED=0` for a size
 reference, so one file can hold both accepted sequences.
 
 A cell is one compiler, one CPU, one preset and one task. The runner
-compiles the kernel with `zcc -c` (or upstream `sdcc -S`), links it
-with `z88dk-z80asm` against `src/harness.asm` and `src/runtime.asm`,
+compiles the kernel with `zcc -c`, upstream `sdcc -S`, llvm-z80
+`clang --target=z80 -S -ffreestanding`, or uc80, links it with
+`z88dk-z80asm` against `src/harness.asm` and `src/runtime.asm`,
 patches a seed into the image, and times the marker window with
-`z88dk-ticks`.
+`z88dk-ticks`. `scripts/make_web.py` then reads `REPORT.md` and writes
+`optshape.svg` (speed and minsize radars).
 
 ## What a run proves
 
@@ -62,9 +64,10 @@ reference is an oracle fault: the prove fails and the cell is not
 published as a number above 100. Absent compilers and CPUs are
 `absent`, not 0.
 
-The slice index is the geometric mean of the seven base task scores for
+The slice index is the geometric mean of the fourteen base task scores for
 the speed preset and for the size preset. fadd and fdiv are not in that
-index. Their float index is the geometric mean of those two scores,
+index: fdiv clusters because math32 dominates the time, and fadd's spread
+is mostly the call setup. Their float index is the geometric mean of those two scores,
 published beside the slice index, and only where both were scored. A 0
 in a group makes that index 0. The report names the lowest task. A CPU
 with no math32 product is `no float`, not 0.
@@ -80,6 +83,13 @@ with no math32 product is `no float`, not 0.
 | isort | `spm_sort` of 20 `struct cvu_sprite`, then the stdcbench Y update `n` times | size: inlined Coleco key, key in C and shift index in B. Speed: 20-byte key table, filled once and rewritten after each Y store |
 | huffman | iterative `cvu_get_huffman`, `n` symbols | register-resident walk for both goals. z80 `srl`; 8080 and 8085 `rrca` |
 | rle | `cvu_get_rle`, `n` output bytes | inlined input, `left` in C, escape in memory. One sequence for both goals |
+| switch-op | eight-way `switch` on `src[i] & 7`, accumulator stored at `dst[0]` | speed: jump table in `code_compiler`. Size: compare chain |
+| indirect | eight function pointers, the same operations as switch-op | the switch-op body. A compiler that keeps the eight calls scores below it |
+| word-div | `acc = (acc + src[i]) / ((src[i] & 15) + 1)`, `acc` starts at 1 | sixteen restoring steps, divisor in C, divider in `code_lib` |
+| const-div | little-endian `uint16` words divided by 10 | the same divider with the constant 10 |
+| hist-rmw | `dst[src[i] & 15]++` | speed: `inc (hl)` at base + bin. Size: page-aligned bin in L |
+| stride-store | `dst[k] = 0` for `k = 0, stride, ...` while `k < n`, stride `(src[0] & 7) + 1` | one loop for both goals. Bytes the stride skips stay the complement |
+| lib-memcpy | calls `memcpy` | size: a call of the byte copy in `code_lib`. sdcccall(1) size and speed: `jp _memcpy`. Other z80 speed: `ldir`, n = 0 skipped. 8080/8085 speed: one odd byte, then one stack pair per trip |
 | fadd | 32 runtime `float` additions, `s[i] + s[32 + i]` | `m32_fsadd_callee` plus the call setup, both goals |
 | fdiv | 32 runtime `float` divisions, divisor not zero | `m32_fsdiv_callee` plus the call setup, both goals |
 
@@ -93,7 +103,9 @@ Screen-copy prefills every destination byte with the complement of the
 source byte at that index. A dropped store fails for every value,
 including 0 and `0xFF` (seed `0x1357` stores `0xFF` at source index 39,
 so a constant `0xFF` prefill does not catch a kernel that skips `0xFF`).
-Serial-out's checksum word is `n`. The real check is the Lua `io_out`
+llvm-z80 does not accept `__sfr __at`. serial-out for that compiler is
+the inline `out (0xd0), a` from the issue. uc80 accepts
+`__sfr __at(0xD0)`. Serial-out's checksum word is `n`. The real check is the Lua `io_out`
 log (`scripts/io_log.lua`). ticks reports the 16-bit port. Immediate
 `out (n), a` places the accumulator on the high address byte; `outi`
 and `otir` place the post-decrement `B` there. The checker compares
@@ -130,18 +142,23 @@ speed reference too. isort's size reference inlines the Coleco key
 and its speed reference is the key table. huffman, rle, fadd and
 fdiv each use one sequence for both goals, so that sequence is general.
 
-Byte-sum, isort and rle are the compute tasks checked by slope
+Byte-sum, isort, rle, hist-rmw and word-div are the compute tasks checked by slope
 remainder. Library and I/O tasks are exempt. Screen-copy is not in
-that check. fadd and fdiv are not in it either: each runs 32 math32
+that check. switch-op, indirect and stride-store are not either: the
+opcode and the stride change the per-byte cost. const-div's slope
+rounds to a negative remainder, and the z80 memcpy `ldir` remainder
+sits just over 5 percent, so neither is added.
+fadd and fdiv are not in it either: each runs 32 math32
 calls, and one call dwarfs the back-edge, so `LOOP_COST * n` does not
 describe the loop. Huffman is checked differently: its per-symbol
 cost depends on the stream bits, so no fixed slope describes it (the
 marginal slope over n = 225..247 extrapolates to a negative
 intercept). For huffman the runner instead times the n = 0 sweep run
 and requires that pure entry/exit/setup to stay under 5 percent of
-the published ticks. The runner subtracts `LOOP_COST * n` from the
-byte-sum, isort and rle speed references at seed `0x1357` and
-requires the remainder to be at least 0 and under 5 percent.
+the published ticks. The runner subtracts `LOOP_COST * n` from every compute-task speed
+reference (byte-sum, isort, rle, hist-rmw and word-div) at seed
+`0x1357` and requires the remainder to be at least 0 and under 5
+percent.
 Byte-sum's payload is 26 T on z80 and 27 T on 8080 and 8085. A pair
 unroll is about 19 T/byte and still misses 5 percent, so the speed
 reference stays one byte per trip. isort uses the measured marginal
@@ -226,12 +243,12 @@ References follow the ABI of the compiler under test.
 | ABI | Compilers | Entry |
 | --- | --- | --- |
 | smallc | sccz80, 80cc | push dst, src, n; caller pops; result in HL |
-| zsdcc | zsdcc | push n, src, dst; caller pops; result in HL |
-| sdcccall(1) | upstream sdcc | HL = dst, DE = src, n pushed; callee pops n; strlen returns DE |
+| zsdcc | zsdcc, uc80 | push n, src, dst; caller pops; result in HL |
+| sdcccall(1) | upstream sdcc, llvm-z80 | HL = dst, DE = src, n pushed; callee pops n; strlen returns DE |
 
-zsdcc and upstream sdcc are built for z80 only. 8080 and 8085 rows for
-those compilers are absent. 80cc drops `-fframe-pointer` on 8080 and
-8085.
+zsdcc, upstream sdcc, llvm-z80 and uc80 are built for z80 only. 8080 and
+8085 rows for those compilers are absent. 80cc drops `-fframe-pointer`
+on 8080 and 8085.
 
 `src/runtime.asm` vendors the helpers the presets call
 (`l_gint*`, `l_gintspsp`, `l_pint`, `___sdcc_enter_ix`, `l_div_u`,
@@ -267,11 +284,11 @@ score against the speed reference.
 | zsdcc | z88dk `zcc -compiler=sdcc` | `-SO3 --max-allocs-per-node200000 --opt-code-size`; `-SO2` with the same allocs and `--opt-code-size`; `-SO2` with `--opt-code-speed`; `-SO3` with `--opt-code-speed` | built, z80 only |
 | sdcc | upstream `sdcc -mz80 -S` | `--opt-code-size` or `--opt-code-speed`, then `--max-allocs-per-node` `200000` | built when `OPTSHAPE_SDCC`, `sdcc` on `PATH`, or `~/src/sdcc/bin/sdcc` exists. This is not the 4.6.0 baseline |
 | sdcc-4.6.0 | the z80-bench baseline binary | same flags as sdcc | absent. Not aliased to a newer sdcc |
-| llvm-z80 | clang `-mz80` | `-Oz`, `-Os`, `-O2`, `-O3` | absent |
+| llvm-z80 | prebuilt clang `--target=z80 -S -ffreestanding`, LLVM-Z80 23.1.6-r1 Linux-X64 | `-Oz`, `-Os`, `-O2`, `-O3` | built when `OPTSHAPE_LLVM` or `LLVM_Z80_BIN` is the clang binary or its `bin` directory. A `clang` on `PATH` counts only when its version text says llvm-z80. Not built from source |
 | ez80-clang | ez80-clang in z80 mode | `-Oz`, `-Os`, `-O2`, `-O3` | absent |
 | fcc | Fuzix C | `-Os`, `-Os`, `-O2`, `-O3` | absent |
 | hitech | HI-TECH C | `-O` for every preset | absent |
-| uc80 | uc80 | `--opt-code-size` or `--opt-code-speed` | absent |
+| uc80 | PyPI wheel `uc80-0.10.6-py3-none-any.whl`. The runner adds `--entry kernel --no-embed-startup --no-embed-runtime` | `--opt-code-size` or `--opt-code-speed` | built when `OPTSHAPE_UC80` or `uc80` on `PATH` exists. `PYTHONPATH` is that install. Not built from source |
 | dcc | dcc / dccpeep | `-Os` or `-Ot` | absent |
 | gb-llvm | SM83 clang | `-Oz`, `-Os`, `-O2`, `-O3` on sm83 | absent. This slice has no SM83 row |
 
@@ -286,10 +303,12 @@ There is no link-time optimisation flag.
 compilers.toml        preset table
 Makefile              calls the Python runner
 scripts/optshape.py   build, patch, time, score, write REPORT.md
+scripts/make_web.py   read REPORT.md and write optshape.svg
 scripts/io_log.lua    ticks io_out log
 src/harness.asm       seed, fill, markers, checksum
-src/runtime.asm       strlen and the size-preset helpers
+src/runtime.asm       strlen, memcpy and the size-preset helpers
 src/kernels/          the C kernels, plus the broken byte-sum
 src/ref/              per-CPU, per-ABI reference asm
 REPORT.md             last prove run
+optshape.svg          speed and minsize radars from that report
 ```
