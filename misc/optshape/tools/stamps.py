@@ -56,7 +56,12 @@ def should_run(current: dict, previous: dict | None, force: bool) -> bool:
 def load_stamps(path: Path) -> dict | None:
     if not path.is_file():
         return None
-    data = json.loads(path.read_text())
+    # A missing or unreadable file means the last publish is unknown, so
+    # the daily job runs instead of failing closed until a person edits it.
+    try:
+        data = json.loads(path.read_text())
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return None
     if not isinstance(data, dict):
         raise SystemExit(f"{path} is not a stamps object")
     return {str(key): "" if value is None else str(value) for key, value in data.items()}
@@ -254,6 +259,14 @@ def self_test() -> int:
         if not should_run(previous, load_stamps(missing), False):
             raise SystemExit("self-test: missing file did not run")
         print("missing file => run")
+
+        corrupt = root / "corrupt.json"
+        corrupt.write_text("{corrupt")
+        if load_stamps(corrupt) is not None:
+            raise SystemExit("self-test: corrupt file was loaded")
+        if not should_run(previous, load_stamps(corrupt), False):
+            raise SystemExit("self-test: corrupt file did not run")
+        print("corrupt file => run")
 
         if not should_run(previous, previous, True):
             raise SystemExit("self-test: force did not run")

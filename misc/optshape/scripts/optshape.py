@@ -1447,6 +1447,10 @@ def uc80_version(exe: str) -> str:
 
 
 def tool_text(argv: list[str]) -> str:
+    # A missing optional probe must not abort prove. The daily runner
+    # reaches sccz80, 80cc and zsdcc only through the zcc shim.
+    if not argv or shutil.which(argv[0]) is None:
+        return "(not found)"
     proc = subprocess.run(argv, text=True, capture_output=True)
     text = (proc.stdout or "") + (proc.stderr or "")
     lines = [line.strip() for line in text.splitlines() if line.strip()]
@@ -2217,7 +2221,13 @@ def write_report(versions, git_head, ref_rows, rows, indexes, float_indexes, bro
     a("")
     a("## llvm-z80 and uc80")
     a("")
-    a("llvm-z80 is the prebuilt clang from the LLVM-Z80 23.1.6-r1 Linux-X64 release tarball, taken from `OPTSHAPE_LLVM` or `LLVM_Z80_BIN` (a directory or the clang binary). A clang on `PATH` counts only when its version text says llvm-z80. uc80 is the PyPI wheel `uc80-0.10.6-py3-none-any.whl` (uc80 0.10.6), taken from `OPTSHAPE_UC80` or `PATH`. The runner sets `PYTHONPATH` from the directory that contains that script. Neither compiler is built from source. `compilers.toml` was not retuned.")
+    a(
+        "llvm-z80 is a prebuilt clang, taken from `OPTSHAPE_LLVM` or `LLVM_Z80_BIN` (a directory or the clang binary). A clang on `PATH` counts only when its version text says llvm-z80. "
+        f"This run's llvm-z80 text is `{versions.get('llvm-z80', 'not found')}`. "
+        "uc80 is a PyPI package, taken from `OPTSHAPE_UC80` or `PATH`. "
+        f"This run's uc80 text is `{versions.get('uc80', 'not found')}`. "
+        "The runner sets `PYTHONPATH` from the directory that contains that script. Neither compiler is built from source. `compilers.toml` was not retuned."
+    )
     a("")
     a("llvm-z80 does not accept `__sfr __at`. serial-out for that compiler is the inline `out (0xd0), a` noted on [z88dk/z88dk#3417](https://github.com/z88dk/z88dk/issues/3417). uc80 accepts `__sfr __at(0xD0)`. Both are linked with this harness rather than their own startup, so the cells are this slice's measurement, not a replay of another harness.")
     a("")
@@ -2249,7 +2259,13 @@ def write_report(versions, git_head, ref_rows, rows, indexes, float_indexes, bro
             f"{fmt_num(published_size[task_name])} | {cell_score('size', task_name)} |"
         )
     a("")
-    a(f"The same comment also printed -Oz (size) and -O3 (speed) rows for reference. The -Oz row matches this run cell for cell. The -O3 row does not reproduce with the 23.1.6-r1 release binary used here (`-O3` from `compilers.toml`): #3417 has isort 60.1, huffman 66.0 and rle 63.5, this run measures isort {cell_score('aggressive', 'isort')}, huffman {cell_score('aggressive', 'huffman')} and rle {cell_score('aggressive', 'rle')} (aggressive is -O3; -O3 is within a point of -O2 on those tasks here). The other six -O3 cells match. The comment does not state which llvm-z80 binary produced its -O3 rows (the z80-bench table marks llvm-z80 nightly); this run uses only the finished 23.1.6-r1 release tarball, so the difference is recorded here rather than chased.")
+    a(
+        "The same comment also printed -Oz (size) and -O3 (speed) rows for reference. "
+        "The comment does not state which llvm-z80 binary produced those rows (the z80-bench table marks llvm-z80 nightly). "
+        f"This run's llvm-z80 text is `{versions.get('llvm-z80', 'not found')}`, and its aggressive preset is `-O3` from `compilers.toml`. "
+        f"#3417's -O3 row has isort 60.1, huffman 66.0 and rle 63.5; this run measures isort {cell_score('aggressive', 'isort')}, huffman {cell_score('aggressive', 'huffman')} and rle {cell_score('aggressive', 'rle')}. "
+        "Those comment numbers and this run's measurements are recorded here rather than chased."
+    )
     a("")
     a("## What this run does not claim")
     a("")

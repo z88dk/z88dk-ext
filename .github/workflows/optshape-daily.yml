@@ -85,7 +85,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: ${{ github.workspace }}/.optshape-tools/bin
-          key: z88dk-host-${{ hashFiles('misc/optshape/tools/z88dk-host.commit', 'misc/optshape/tools/build-ticks.sh') }}
+          key: z88dk-host-${{ hashFiles('misc/optshape/tools/z88dk-host.commit', 'misc/optshape/tools/build-ticks.sh', 'misc/optshape/tools/host-patches/*.patch') }}
 
       - name: Build host z88dk-ticks and z88dk-z80asm
         run: misc/optshape/tools/build-ticks.sh "$GITHUB_WORKSPACE/.optshape-tools"
@@ -95,7 +95,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: ${{ github.workspace }}/.optshape-tools/bin
-          key: z88dk-host-${{ hashFiles('misc/optshape/tools/z88dk-host.commit', 'misc/optshape/tools/build-ticks.sh') }}
+          key: z88dk-host-${{ hashFiles('misc/optshape/tools/z88dk-host.commit', 'misc/optshape/tools/build-ticks.sh', 'misc/optshape/tools/host-patches/*.patch') }}
 
       # zcc stays in the image (Alpine/musl). This step only writes a shim
       # and copies math32 libraries. It does not build z88dk from source.
@@ -186,7 +186,7 @@ jobs:
           # not record stamps, or the next run would skip and leave the wiki stale.
           wiki_dir="$RUNNER_TEMP/optshape-wiki"
           if ! git clone -q "https://x-access-token:${GH_TOKEN}@github.com/z88dk/z88dk-ext.wiki.git" "$wiki_dir"; then
-            echo "::error::Wiki clone with the built-in GITHUB_TOKEN failed. Publishing was not skipped and the data branch was not pushed. Fallback if org policy refuses this token: a fine-grained PAT scoped to z88dk-ext with Contents read/write, or data-branch-only publish. That fallback is a captain decision; this workflow does not switch to it."
+            echo "::error::Wiki clone with the built-in GITHUB_TOKEN failed. Publishing was not skipped and the data branch was not pushed. Fallback if org policy refuses this token: a fine-grained PAT scoped to z88dk-ext with Contents read/write, or data-branch-only publish. That fallback is a maintainer decision; this workflow does not switch to it."
             exit 1
           fi
           cp "$RUNNER_TEMP/Optshape.md" "$wiki_dir/Optshape.md"
@@ -200,7 +200,7 @@ jobs:
                 -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
                 -C "$wiki_dir" commit -q -m "$wiki_msg"
             if ! git -C "$wiki_dir" push -q; then
-              echo "::error::Wiki push with the built-in GITHUB_TOKEN failed. Publishing was not skipped and the data branch was not pushed. Fallback if org policy refuses this token: a fine-grained PAT scoped to z88dk-ext with Contents read/write, or data-branch-only publish. That fallback is a captain decision; this workflow does not switch to it."
+              echo "::error::Wiki push with the built-in GITHUB_TOKEN failed. Publishing was not skipped and the data branch was not pushed. Fallback if org policy refuses this token: a fine-grained PAT scoped to z88dk-ext with Contents read/write, or data-branch-only publish. That fallback is a maintainer decision; this workflow does not switch to it."
               exit 1
             fi
           fi
