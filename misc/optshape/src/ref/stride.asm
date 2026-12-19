@@ -5,8 +5,12 @@
 ; is general for any n and any alignment. A zero stride cannot
 ; happen: the mask-or-one is at least 1.
 ;
-; Size: the general end-pointer loop alone (49 bytes on z80
-; smallc). It is the shortest correct sequence here.
+; Size: the general end-pointer loop alone (45 bytes on z80
+; smallc). It is the shortest correct sequence here. The stride
+; rides in BC (B = 0) and advances the cursor with one add hl,bc
+; between two ex de,hl swaps on z80, 8080 and 8085; the push af
+; park the entry once kept for the stride was dead on every CPU
+; (add hl,bc does not touch A) and is gone.
 ;
 ; Speed: stride 1 is the walk the general loop spends its
 ; end-pointer compare and its sixteen-bit stride add on, so it
@@ -22,12 +26,20 @@
     ld a, (hl)
     and 7
     inc a
-    push af
+    ; A survives ld h,d / ld l,e / add hl,bc on every CPU here, so
+    ; the stride needs no push af park (that park cost 2 bytes).
     ld h, d
     ld l, e
     add hl, bc
-    pop af
     ld c, a
+IF __CPU_GBZ80__
+ELSE
+    ; BC becomes the stride (B = 0, stride < 256), so the cursor
+    ; advance below is ex de,hl / add hl,bc / ex de,hl (3 bytes)
+    ; instead of the two byte adds (7 bytes). The stride-1 fast
+    ; path overwrites BC with the remaining count, as before.
+    ld b, 0
+ENDIF
 IF OPT_SPEED
     dec a
 IF __CPU_GBZ80__
@@ -48,12 +60,18 @@ ELSE
 ENDIF
     xor a
     ld (de), a
+IF __CPU_GBZ80__
     ld a, e
     add a, c
     ld e, a
     ld a, d
     adc a, 0
     ld d, a
+ELSE
+    ex de, hl
+    add hl, bc
+    ex de, hl
+ENDIF
 IF __CPU_GBZ80__
     jr st_loop
 ELSE
