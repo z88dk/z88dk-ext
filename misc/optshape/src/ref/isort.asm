@@ -238,10 +238,14 @@ is_out_y:
     ld a, (hl)
     ld (de), a
     inc de
-IF __CPU_8080__
-    ; inc hl costs 5 T here against 7+5+10 for the add/jp carry
-    ; form the other CPUs use, so the stride-4 step is four
-    ; inc hl on 8080 (3 bytes less, fewer ticks).
+IF __CPU_8080__ | (1 - OPT_SPEED)
+    ; Four inc hl steps the sprite pointer by 4 in 4 bytes,
+    ; against 8 for the add/jp carry form below. On 8080 it is
+    ; also fewer ticks (5 T against 7+5+10), so both bodies use
+    ; it there; on the other CPUs it costs a few ticks more per
+    ; sprite (inc hl is 6 T on z80 and 8085, 8 T on gbz80), so
+    ; the speed bodies keep the add form and only the size
+    ; bodies (whose ticks are not the score) take inc hl.
     inc hl
     inc hl
     inc hl
