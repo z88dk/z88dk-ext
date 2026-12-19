@@ -18,14 +18,14 @@
 ; speed body (taken jp 10 T beats taken jr 12 T on the hot
 ; back-edges) and always on 8080 and 8085, which have no jr.
 ;
-; The Coleco Y key (stored byte + 32) is inlined at both sort sites
-; of the size body. BC is free inside is_sort, so the key lives in C
-; and the shift index j in B for the whole inner loop. so_i and
-; so_temp stay in memory, touched once per insertion. A subroutine
-; for the key cost a call and a return at every compare: inlining it
-; and keeping key/j in BC measured 1845717 T on z80 smallc against
-; 2278026 T for the memory-variable subroutine form, at 305 kernel
-; bytes. That body is the size reference. It sets the speed budget.
+; The Coleco Y key (stored byte + 32) is computed once, in is_key,
+; and both size-body sort sites call it. BC is free inside is_sort,
+; so the key lives in C and the shift index j in B for the whole
+; inner loop. so_i and so_temp stay in memory, touched once per
+; insertion. The call costs ticks the size score does not use. A
+; memory-resident key measured 2278026 T against 1845717 T for the
+; inlined register form on z80 smallc; the speed body does not use
+; this routine. The size body sets the speed budget.
 ;
 ; Speed (OPT_SPEED): the same outer update, with the key kept in a
 ; 20-byte table. Before the n loop, is_keys[i] = sprite[i].y + 32.
@@ -284,14 +284,7 @@ IF OPT_SPEED
     add hl, de
     ld c, (hl)
 ELSE
-    add a, a
-    add a, a
-    ld e, a
-    ld d, 0
-    ld hl, is_sprites
-    add hl, de
-    ld a, (hl)
-    add a, 32
+    call is_key
     ld c, a
 ENDIF
     pop hl
@@ -314,14 +307,7 @@ IF OPT_SPEED
     ld a, c
     cp e
 ELSE
-    add a, a
-    add a, a
-    ld e, a
-    ld d, 0
-    ld hl, is_sprites
-    add hl, de
-    ld a, (hl)
-    add a, 32
+    call is_key
     ld e, a
     ld a, c
     cp e
@@ -343,6 +329,22 @@ is_place:
     inc a
     ld (so_i), a
     IJMP is_sfor
+
+    ; Size only. A is a sprite index; A comes back as stored Y + 32.
+    ; DE and HL are scratch. BC is not touched (C is the inserted
+    ; key at the second call).
+IF 1 - OPT_SPEED
+is_key:
+    add a, a
+    add a, a
+    ld e, a
+    ld d, 0
+    ld hl, is_sprites
+    add hl, de
+    ld a, (hl)
+    add a, 32
+    ret
+ENDIF
 
     SECTION bss
 is_sprites:
