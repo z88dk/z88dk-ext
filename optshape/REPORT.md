@@ -25,15 +25,15 @@ The second seed, `0xACE1`, is the same image with a different patched word and i
 
 ## Tools
 
-- `zcc`: Options: / zcc - Frontend for the z88dk Cross-C Compiler - v27871-0d2fc6b766-20261218
+- `zcc`: Options: / zcc - Frontend for the z88dk Cross-C Compiler - v27900-9e4211b85c-20261219
 - `z88dk-z80asm`: Z80 Macro Assembler 27868-e6a7463ff6-20261218 / (c) InterLogic 1993-2009, Paulo Custodio 2011-2026
 - `z88dk-ticks`: z88dk-ticks is derived from a silent Z80 emulator by Antonio Villena (v0.14c beta) / z88dk-ticks [-x <file>] [-pc X] [-start X] [-end X] [-counter X] <input_file>
-- `sccz80`: Small-C/Plus - z80 Crosscompiler   Version: 27871-0d2fc6b766-20261218 / (C) 1980-2026 Cain, Van Zandt, Hendrix, Yorston, z88dk
-- `80cc`: 80cc - z80 family Crosscompiler   Version: 27871-0d2fc6b766-20261218 / (C) 1980-2026 Cain, Van Zandt, Hendrix, Yorston, z88dk
-- `zsdcc`: ZSDCC IS A MODIFICATION OF SDCC FOR Z88DK / Build: 4.6.0 #16639 (Linux) pr3093 Dec 18 2026
+- `sccz80`: Small-C/Plus - z80 Crosscompiler   Version: 27900-9e4211b85c-20261219 / (C) 1980-2026 Cain, Van Zandt, Hendrix, Yorston, z88dk
+- `80cc`: 80cc - z80 family Crosscompiler   Version: 27900-9e4211b85c-20261219 / (C) 1980-2026 Cain, Van Zandt, Hendrix, Yorston, z88dk
+- `zsdcc`: ZSDCC IS A MODIFICATION OF SDCC FOR Z88DK / Build: 4.6.0 #16639 (Linux) pr3093 Dec 19 2026
 - `sdcc`: SDCC : z80/sm83 TD- 4.6.7 #17579 (Linux) / published under GNU General Public License (GPL)
 - `llvm-z80`: clang version 24.0.0git (https://github.com/llvm-z80/llvm-z80 959cca56d82f30bf055e155972c42c819266531a) / Target: unknown
-- `uc80`: uc80 0.11.0, uc_core 0.5.0, upeepz80 0.2.8, um80 0.4.4 / PyPI wheel uc80-0.11.0-py3-none-any.whl
+- `uc80`: uc80 0.14.0, uc_core 0.6.0, upeepz80 0.2.8, um80 0.4.4 / PyPI wheel uc80-0.14.0-py3-none-any.whl
 
 Reference revision: sha256 `797f1ab707e5b9204d6ad57f951394624ff57e12f4d8fc2b196263da0f16ada4` of `src/ref`.
 Worktree HEAD while this file was generated: `034689145170a8eae828127730b340e36a574a0d`.
@@ -530,10 +530,10 @@ Presets come from `compilers.toml` (the z80-bench table). `minsize` and `size` s
 | 80cc | z80 | size | `-O2` | rle | pass | 29146 | 109733 | 80 | 197 | 1641 | 40.6 | pass |
 | 80cc | z80 | size | `-O2` | switch-op | pass | 30736 | 62388 | 100 | 175 | 1361 | 57.1 | pass |
 | 80cc | z80 | size | `-O2` | indirect | pass | 30736 | 88614 | 100 | 180 | 1383 | 55.6 | pass |
-| 80cc | z80 | size | `-O2` | word-div | pass | 209625 | 308022 | 54 | 118 | 1304 | 45.8 | pass |
+| 80cc | z80 | size | `-O2` | word-div | pass | 209625 | 305799 | 54 | 119 | 1305 | 45.4 | pass |
 | 80cc | z80 | size | `-O2` | const-div | pass | 119057 | 182656 | 53 | 106 | 1292 | 50.0 | pass |
 | 80cc | z80 | size | `-O2` | hist-rmw | pass | 18288 | 31351 | 31 | 67 | 1253 | 46.3 | pass |
-| 80cc | z80 | size | `-O2` | stride-store | pass | 16396 | 42198 | 43 | 75 | 1261 | 57.3 | pass |
+| 80cc | z80 | size | `-O2` | stride-store | pass | 16396 | 39975 | 43 | 76 | 1262 | 56.6 | pass |
 | 80cc | z80 | size | `-O2` | lib-memcpy | pass | 5485 | 5700 | 3 | 34 | 1220 | 8.8 | pass |
 | 80cc | z80 | size | `-O2` | crc32 | pass | 191433 | 305577 | 85 | 192 | 1452 | 44.3 | pass |
 | 80cc | z80 | size | `-O2` | frame-array | pass | 31671 | 95412 | 84 | 153 | 1339 | 54.9 | pass |
@@ -545,10 +545,10 @@ Presets come from `compilers.toml` (the z80-bench table). `minsize` and `size` s
 | 80cc | z80 | speed | `-O2 -fframe-pointer` | rle | pass | 26148 | 109733 | 87 | 197 | 1641 | 23.8 | pass |
 | 80cc | z80 | speed | `-O2 -fframe-pointer` | switch-op | pass | 30736 | 62388 | 100 | 175 | 1361 | 49.3 | pass |
 | 80cc | z80 | speed | `-O2 -fframe-pointer` | indirect | pass | 30736 | 88614 | 100 | 180 | 1383 | 34.7 | pass |
-| 80cc | z80 | speed | `-O2 -fframe-pointer` | word-div | pass | 155930 | 308022 | 166 | 118 | 1304 | 50.6 | pass |
+| 80cc | z80 | speed | `-O2 -fframe-pointer` | word-div | pass | 155930 | 305799 | 166 | 119 | 1305 | 51.0 | pass |
 | 80cc | z80 | speed | `-O2 -fframe-pointer` | const-div | pass | 85409 | 182656 | 181 | 106 | 1292 | 46.8 | pass |
 | 80cc | z80 | speed | `-O2 -fframe-pointer` | hist-rmw | pass | 24489 | 31351 | 42 | 67 | 1253 | 78.1 | pass |
-| 80cc | z80 | speed | `-O2 -fframe-pointer` | stride-store | pass | 10500 | 42198 | 73 | 75 | 1261 | 24.9 | pass |
+| 80cc | z80 | speed | `-O2 -fframe-pointer` | stride-store | pass | 10500 | 39975 | 73 | 76 | 1262 | 26.3 | pass |
 | 80cc | z80 | speed | `-O2 -fframe-pointer` | lib-memcpy | pass | 5465 | 5700 | 27 | 34 | 1220 | 95.9 | pass |
 | 80cc | z80 | speed | `-O2 -fframe-pointer` | crc32 | pass | 157839 | 305577 | 265 | 192 | 1452 | 51.7 | pass |
 | 80cc | z80 | speed | `-O2 -fframe-pointer` | frame-array | pass | 31671 | 95412 | 84 | 153 | 1339 | 33.2 | pass |
@@ -560,10 +560,10 @@ Presets come from `compilers.toml` (the z80-bench table). `minsize` and `size` s
 | 80cc | z80 | aggressive | `-O3 -fframe-pointer` | rle | pass | 26148 | 109733 | 87 | 197 | 1641 | 23.8 | pass |
 | 80cc | z80 | aggressive | `-O3 -fframe-pointer` | switch-op | pass | 30736 | 62388 | 100 | 175 | 1361 | 49.3 | pass |
 | 80cc | z80 | aggressive | `-O3 -fframe-pointer` | indirect | pass | 30736 | 88614 | 100 | 180 | 1383 | 34.7 | pass |
-| 80cc | z80 | aggressive | `-O3 -fframe-pointer` | word-div | pass | 155930 | 308022 | 166 | 118 | 1304 | 50.6 | pass |
+| 80cc | z80 | aggressive | `-O3 -fframe-pointer` | word-div | pass | 155930 | 305799 | 166 | 119 | 1305 | 51.0 | pass |
 | 80cc | z80 | aggressive | `-O3 -fframe-pointer` | const-div | pass | 85409 | 182656 | 181 | 106 | 1292 | 46.8 | pass |
 | 80cc | z80 | aggressive | `-O3 -fframe-pointer` | hist-rmw | pass | 24489 | 31351 | 42 | 67 | 1253 | 78.1 | pass |
-| 80cc | z80 | aggressive | `-O3 -fframe-pointer` | stride-store | pass | 10500 | 42198 | 73 | 75 | 1261 | 24.9 | pass |
+| 80cc | z80 | aggressive | `-O3 -fframe-pointer` | stride-store | pass | 10500 | 39975 | 73 | 76 | 1262 | 26.3 | pass |
 | 80cc | z80 | aggressive | `-O3 -fframe-pointer` | lib-memcpy | pass | 5465 | 5700 | 27 | 34 | 1220 | 95.9 | pass |
 | 80cc | z80 | aggressive | `-O3 -fframe-pointer` | crc32 | pass | 157839 | 305577 | 265 | 192 | 1452 | 51.7 | pass |
 | 80cc | z80 | aggressive | `-O3 -fframe-pointer` | frame-array | pass | 31671 | 95412 | 84 | 153 | 1339 | 33.2 | pass |
@@ -1110,8 +1110,8 @@ Geometric mean of the task scores for the speed preset and the size preset, 15 t
 | 80cc | 8085 | speed | 41.3 | lowest stride-store 19.9 |
 | 80cc | sm83 | size | 45.6 | lowest lib-memcpy 12.5 |
 | 80cc | sm83 | speed | 34.9 | lowest stride-store 13.7 |
-| 80cc | z80 | size | 41.3 | lowest lib-memcpy 8.8 |
-| 80cc | z80 | speed | 40.8 | lowest serial-out 22.5 |
+| 80cc | z80 | size | 41.2 | lowest lib-memcpy 8.8 |
+| 80cc | z80 | speed | 41.0 | lowest serial-out 22.5 |
 | llvm-z80 | z80 | size | 63.5 | lowest crc32 32.8 |
 | llvm-z80 | z80 | speed | 45.4 | lowest rle 17.7 |
 | sccz80 | 8080 | size | 38.0 | lowest lib-memcpy 17.6 |
@@ -1136,7 +1136,7 @@ Geometric mean of the task scores for the speed preset and the size preset, 15 t
 | 80cc | 8080 | 40.0 |
 | 80cc | 8085 | 44.7 |
 | 80cc | sm83 | 39.9 |
-| 80cc | z80 | 41.0 |
+| 80cc | z80 | 41.1 |
 | llvm-z80 | z80 | 53.7 |
 | sccz80 | 8080 | 25.7 |
 | sccz80 | 8085 | 29.0 |
@@ -1147,7 +1147,7 @@ Geometric mean of the task scores for the speed preset and the size preset, 15 t
 | zsdcc | sm83 | 37.7 |
 | zsdcc | z80 | 39.4 |
 
-80cc switch-op and word-div pass on every CPU and preset in this run (32 cells). Both tasks are in the slice index, so those scores are counted. The numbers use the fixed compiler from https://github.com/z88dk/z88dk/pull/3418 branch fm/80cc-jt-wordpr commit 954628436c (`80cc - z80 family Crosscompiler   Version: 27871-0d2fc6b766-20261218 / (C) 1980-2026 Cain, Van Zandt, Hendrix, Yorston, z88dk`). That commit sits on the live-pointer fix and the IX/IY overlapping-home extension. Before those fixes both tasks were 80cc miscompilations, not harness faults: sccz80 shares the smallc ABI, the harness and the vendored helpers. In word-div the exit block stored the accumulator low byte through BC after the loop, where BC held the source end pointer, so `dst[0]` kept its complement prefill (seed `0x1357` left 199 there, the prefill value) while `dst[1]` got the accumulator high byte. In switch-op the jump-table arms read the accumulator through HL after HL had been loaded with the arm address (`dec hl` / `ld a,(hl)`), reading the byte before the arm instead of the accumulator slot. The same compiler includes the serial-out repair: measuring an inlined function's optimised cost cloned the body and freed that clone with `ir_func_free`, which released a `PortInfo` shared with the original, and the passes that follow read that port. serial-out (`__sfr`) hit the use-after-free. The clone is freed with `ir_free_cloned_func`, which leaves the shared port in place.
+80cc switch-op and word-div pass on every CPU and preset in this run (32 cells). Both tasks are in the slice index, so those scores are counted. The numbers use the fixed compiler from https://github.com/z88dk/z88dk/pull/3418 branch fm/80cc-jt-wordpr commit 954628436c (`80cc - z80 family Crosscompiler   Version: 27900-9e4211b85c-20261219 / (C) 1980-2026 Cain, Van Zandt, Hendrix, Yorston, z88dk`). That commit sits on the live-pointer fix and the IX/IY overlapping-home extension. Before those fixes both tasks were 80cc miscompilations, not harness faults: sccz80 shares the smallc ABI, the harness and the vendored helpers. In word-div the exit block stored the accumulator low byte through BC after the loop, where BC held the source end pointer, so `dst[0]` kept its complement prefill (seed `0x1357` left 199 there, the prefill value) while `dst[1]` got the accumulator high byte. In switch-op the jump-table arms read the accumulator through HL after HL had been loaded with the arm address (`dec hl` / `ld a,(hl)`), reading the byte before the arm instead of the accumulator slot. The same compiler includes the serial-out repair: measuring an inlined function's optimised cost cloned the body and freed that clone with `ir_func_free`, which released a `PortInfo` shared with the original, and the passes that follow read that port. serial-out (`__sfr`) hit the use-after-free. The clone is freed with `ir_free_cloned_func`, which leaves the shared port in place.
 
 ## Broken run
 
@@ -1222,7 +1222,7 @@ switch-op, indirect and stride-store are not in the 5 percent slope check. The o
 
 ## llvm-z80 and uc80
 
-llvm-z80 is a prebuilt clang, taken from `OPTSHAPE_LLVM` or `LLVM_Z80_BIN` (a directory or the clang binary). A clang on `PATH` counts only when its version text says llvm-z80. This run's llvm-z80 text is `clang version 24.0.0git (https://github.com/llvm-z80/llvm-z80 959cca56d82f30bf055e155972c42c819266531a) / Target: unknown`. uc80 is a PyPI package, taken from `OPTSHAPE_UC80` or `PATH`. This run's uc80 text is `uc80 0.11.0, uc_core 0.5.0, upeepz80 0.2.8, um80 0.4.4 / PyPI wheel uc80-0.11.0-py3-none-any.whl`. The runner sets `PYTHONPATH` from the directory that contains that script. Neither compiler is built from source. `compilers.toml` was not retuned.
+llvm-z80 is a prebuilt clang, taken from `OPTSHAPE_LLVM` or `LLVM_Z80_BIN` (a directory or the clang binary). A clang on `PATH` counts only when its version text says llvm-z80. This run's llvm-z80 text is `clang version 24.0.0git (https://github.com/llvm-z80/llvm-z80 959cca56d82f30bf055e155972c42c819266531a) / Target: unknown`. uc80 is a PyPI package, taken from `OPTSHAPE_UC80` or `PATH`. This run's uc80 text is `uc80 0.14.0, uc_core 0.6.0, upeepz80 0.2.8, um80 0.4.4 / PyPI wheel uc80-0.14.0-py3-none-any.whl`. The runner sets `PYTHONPATH` from the directory that contains that script. Neither compiler is built from source. `compilers.toml` was not retuned.
 
 llvm-z80 does not accept `__sfr __at`. serial-out for that compiler is the inline `out (0xd0), a` noted on [z88dk/z88dk#3417](https://github.com/z88dk/z88dk/issues/3417). uc80 accepts `__sfr __at(0xD0)`. Both are linked with this harness rather than their own startup, so the cells are this slice's measurement, not a replay of another harness.
 
