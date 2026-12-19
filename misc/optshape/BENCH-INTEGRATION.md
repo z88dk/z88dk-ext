@@ -81,11 +81,11 @@ chart-only hide (see below). Persisting it across reloads, the way
 `hidden` does, is optional and only useful once optshape is an HTML
 page.
 
-Do not borrow `tier` as a way to drop float tasks. Optshape already
-publishes two indexes: the slice of the 14 base tasks, and the float
-index of fadd and fdiv where a float library exists. Both stay visible
-in the CPU section. The sister suite's split is the same idea, with
-the score using only the core tier.
+Do not borrow `tier` as a way to drop tasks from the slice. Optshape
+publishes one index: the geometric mean of the fifteen base tasks.
+That index stays the CPU-section summary. The sister suite's
+core/extended split is a different cut, and its score uses only the
+core tier.
 
 ## Neighbour site
 
@@ -181,15 +181,13 @@ Schema `optshape.results` version 1:
   "commit": "<z88dk-ext sha that produced the prove>",
   "stamps": { "z88dk": "<short stamp>", "sdcc": "<short stamp>" },
   "cpus": ["z80", "8080", "8085", "sm83"],
-  "tasks": ["byte-sum", "screen-copy", "serial-out", "lib-strlen", "isort", "huffman", "rle", "switch-op", "indirect", "word-div", "const-div", "hist-rmw", "stride-store", "lib-memcpy"],
-  "float_tasks": ["fadd", "fdiv"],
+  "tasks": ["byte-sum", "screen-copy", "serial-out", "isort", "huffman", "rle", "switch-op", "indirect", "word-div", "const-div", "hist-rmw", "stride-store", "lib-memcpy", "crc32", "frame-array"],
   "presets": { "speed": "speed", "size_index": "size", "size_scores": "minsize" },
   "compilers": ["sccz80", "80cc", "zsdcc", "sdcc", "llvm-z80", "uc80"],
   "indexes": {
     "z80": {
       "sccz80": {
-        "slice": { "speed": 0.0, "size": 0.0, "balanced": 0.0 },
-        "float": { "speed": 0.0, "size": 0.0, "balanced": 0.0 }
+        "slice": { "speed": 0.0, "size": 0.0, "balanced": 0.0 }
       }
     }
   },
@@ -215,14 +213,10 @@ Rules for the object:
 - A task key is omitted when that compiler has no numeric score for
   it. The page draws an em dash. The task stays in `tasks`, so a
   missing key is a hole, not a dropped benchmark.
-- `indexes.<cpu>.<compiler>.float` is omitted when that CPU has no
-  float library. sm83 has `math32_gbz80` in this tree, so its float
-  object is present when fadd and fdiv scored. `has_math32` is the
-  test the runner already uses.
 - `scores` use the speed preset and the minsize preset. `indexes.slice.size`
   is the size preset, the same split the wiki states.
-- `absent` is the honest list (unsupported toolchain, no preset row,
-  no float library). It is not a column of zeroes.
+- `absent` is the honest list (unsupported toolchain, no preset row).
+  It is not a column of zeroes.
 - `stamps` is the object already written to `versions.json`, copied
   so a consumer does not need a second file. `versions.json` remains
   the stamp the next daily run compares.
@@ -243,7 +237,7 @@ columns, which is the sister matrix with the CPU already chosen.
 | --- | --- |
 | `available()` drops `unsupported` on the selected CPU | Omit the compiler column |
 | Eye toggle (`hidden`) | Not used on the wiki. On an HTML page, reuse the neighbour legend click (`template.html` 62–63) if a visitor wants fewer lines on a chart |
-| `tier` / `scored` | Already the slice index versus the float index. Both stay on the page when float was scored |
+| `tier` / `scored` | The slice index is the summary. There is no second index |
 | History series default `history = true` | No optshape history until more than one `results.json` is retained. See the open decisions |
 | `index.json` | Not the toggle store. The optshape analogue of the latest pointer is the single `results.json` on the data branch |
 
@@ -265,8 +259,7 @@ they want it:
 4. Inside that view, a CPU select whose options are `results.cpus`.
    Default `z80`. Tables: index summary, speed scores, minsize scores.
    Columns are the compilers present for that CPU. A hole in `scores`
-   is an em dash (`td.na` already exists, line 18 and 99). Float
-   columns appear only when `indexes.<cpu>.<compiler>.float` exists.
+   is an em dash (`td.na` already exists, line 18 and 99).
 5. A one-line note of the scale: higher is closer to the hand
    reference, 100 is a match. Link the proof at the data-branch
    `REPORT.md` and the wiki page. Do not plot these percents on the

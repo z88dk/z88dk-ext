@@ -27,7 +27,6 @@ BASE_TASKS = (
     "byte-sum",
     "screen-copy",
     "serial-out",
-    "lib-strlen",
     "isort",
     "huffman",
     "rle",
@@ -38,11 +37,12 @@ BASE_TASKS = (
     "hist-rmw",
     "stride-store",
     "lib-memcpy",
+    "crc32",
+    "frame-array",
 )
-FLOAT_TASKS = ("fadd", "fdiv")
-TASKS = BASE_TASKS + FLOAT_TASKS
+TASKS = BASE_TASKS
 DASH = "\u2014"
-TOKENS = ("@STAMP@", "@CPU_SECTIONS@")
+TOKENS = ("@STAMP@", "@CPU_SECTIONS@", "@EXCEPTION_COUNT@")
 
 
 def split_row(line: str) -> list[str]:
@@ -60,6 +60,9 @@ def cell_rows(text: str) -> list[dict]:
             continue
         compiler, cpu, preset, _flags, task, checksum = parts[:6]
         score = parts[11]
+        # An empty score is an oracle exception or another unscored cell.
+        # Leave it out of the map so show() prints an em dash. Do not
+        # parse a missing score as 0.
         if task in {"-", ""} or score == "":
             continue
         try:
@@ -81,6 +84,37 @@ def cell_rows(text: str) -> list[dict]:
 
 def checksum_fails(text: str) -> int:
     return sum(1 for row in cell_rows(text) if row["checksum"] == "fail")
+
+
+def exception_count(text: str) -> int:
+    """Compiler rows whose note is an oracle exception.
+
+    The score column is empty on those rows, so cell_rows() skips them
+    and the wiki draws an em dash. This count is the footnote.
+    """
+    count = 0
+    for line in text.splitlines():
+        if not line.startswith("|"):
+            continue
+        parts = split_row(line)
+        if len(parts) < 13 or parts[0] in {"Compiler", "---"} or parts[0].startswith("---"):
+            continue
+        task = parts[4]
+        note = parts[12]
+        if task in {"-", ""}:
+            continue
+        if note.startswith("oracle exception"):
+            count += 1
+    return count
+
+
+def exception_footnote(count: int) -> str:
+    noun = "exception" if count == 1 else "exceptions"
+    return (
+        f"This report has {count} oracle {noun}. "
+        "The budget is the fair speed class. Beating the reference inside the budget is an oracle fault. "
+        "A size-goal cell smaller than its reference stays an oracle fault."
+    )
 
 
 def section_body(text: str, start: str, end: str) -> str:
@@ -142,12 +176,9 @@ def render_table(header: list[str], rows: list[list[str]], numeric_from: int) ->
     return "\n".join(lines)
 
 
-def index_maps(text: str) -> tuple[dict, dict, dict, dict]:
-    slice_body = section_body(text, "## Slice index", "## Float index")
-    float_body = section_body(text, "## Float index", "## ")
-    slice_preset, slice_balanced = parse_indexes(slice_body)
-    float_preset, float_balanced = parse_indexes(float_body)
-    return slice_preset, slice_balanced, float_preset, float_balanced
+def index_maps(text: str) -> tuple[dict, dict]:
+    slice_body = section_body(text, "## Slice index", "## Broken run")
+    return parse_indexes(slice_body)
 
 
 def compilers_for(
@@ -170,19 +201,6 @@ def compilers_for(
     return found
 
 
-def has_float(cpu: str, compilers: list[str], scores: dict, float_preset: dict, float_balanced: dict) -> bool:
-    if any((compiler, cpu) in float_balanced for compiler in compilers):
-        return True
-    if any((compiler, cpu, preset) in float_preset for compiler in compilers for preset in ("speed", "size")):
-        return True
-    return any(
-        (compiler, cpu, preset, task) in scores
-        for compiler in compilers
-        for preset in ("speed", "minsize")
-        for task in FLOAT_TASKS
-    )
-
-
 def show(value: str | None) -> str:
     return value if value else DASH
 
@@ -196,14 +214,13 @@ def task_table(compilers: list[str], cpu: str, preset: str, tasks: tuple[str, ..
 
 
 def cpu_sections(text: str, scores: dict[tuple[str, str, str, str], str]) -> str:
-    slice_preset, slice_balanced, float_preset, float_balanced = index_maps(text)
+    slice_preset, slice_balanced = index_maps(text)
     blocks = []
     for cpu in CPUS:
         compilers = compilers_for(cpu, scores, slice_preset, slice_balanced)
         if not compilers:
             continue
-        floats = has_float(cpu, compilers, scores, float_preset, float_balanced)
-        tasks = BASE_TASKS + (FLOAT_TASKS if floats else ())
+        tasks = BASE_TASKS
         lines = [f"## {cpu}", ""]
         if cpu == "sm83":
             lines.append(
@@ -213,8 +230,6 @@ def cpu_sections(text: str, scores: dict[tuple[str, str, str, str], str]) -> str
         lines.append("### Indexes")
         lines.append("")
         header = ["Compiler", "Speed index", "Size index", "Balanced"]
-        if floats:
-            header.extend(["Float speed", "Float size", "Float balanced"])
         rows = []
         for compiler in compilers:
             row = [
@@ -223,14 +238,6 @@ def cpu_sections(text: str, scores: dict[tuple[str, str, str, str], str]) -> str
                 show(slice_preset.get((compiler, cpu, "size"))),
                 show(slice_balanced.get((compiler, cpu))),
             ]
-            if floats:
-                row.extend(
-                    [
-                        show(float_preset.get((compiler, cpu, "speed"))),
-                        show(float_preset.get((compiler, cpu, "size"))),
-                        show(float_balanced.get((compiler, cpu))),
-                    ]
-                )
             rows.append(row)
         lines.append(render_table(header, rows, 1))
         lines.append("")
@@ -278,6 +285,7 @@ def render(report_text: str, template: str, date: str, stamps_path: Path | None)
     page = template
     page = page.replace("@STAMP@", stamp_line(date, stamps_path))
     page = page.replace("@CPU_SECTIONS@", cpu_sections(report_text, scores))
+    page = page.replace("@EXCEPTION_COUNT@", exception_footnote(exception_count(report_text)))
     leftover = [token for token in TOKENS if token in page]
     if leftover:
         raise SystemExit(f"unreplaced template tokens: {', '.join(leftover)}")

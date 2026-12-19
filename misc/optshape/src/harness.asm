@@ -89,8 +89,7 @@ bench_done:
 ; says to raise n until the 5 percent entry rule holds. The scored
 ; seeds give n = 247 (0x1357) and n = 225 (0xACE1), inside the
 ; proposal range 64..256 and inside the 256-byte buffers.
-; Then 256 bytes of s = s * 33 + 1, low byte stored. For lib-strlen,
-; every byte before the last is forced non-zero and that last byte is 0.
+; Then 256 bytes of s = s * 33 + 1, low byte stored.
 ; Destination bytes start as the complement of the source. A prefill of
 ; 0xFF is not enough: seed 0x1357 stores 0xFF at source index 39, so a
 ; kernel that skips 0xFF stores matches both seeds. The complement
@@ -326,25 +325,6 @@ rle_lit:
 rle_enc_done:
 ENDIF
 ENDIF
-IF TASK_FADD + TASK_FDIV
-    ; Force each of the 64 floats positive with exponent 127. Byte 0
-    ; and byte 1 stay the LCG mantissa. The compiler still loads the
-    ; values from this page, so it cannot fold them.
-    ld hl, bench_src
-    ld b, 64
-f32_enc:
-    inc hl
-    inc hl
-    ld a, (hl)
-    and 0x7F
-    or 0x80
-    ld (hl), a
-    inc hl
-    ld (hl), 0x3F
-    inc hl
-    dec b
-    jp nz, f32_enc
-ENDIF
     ld hl, bench_src
     ld de, bench_dst
 IF SWEEP
@@ -362,27 +342,6 @@ prep_dst:
     ld a, b
     or c
     jp nz, prep_dst
-IF TASK_STRLEN
-    ld hl, bench_src
-    ld bc, (_bench_n)
-    dec bc
-    ld a, b
-    or c
-    jp z, prep_zplant
-prep_zloop:
-    ld a, (hl)
-    or a
-    jp nz, prep_zkeep
-    ld (hl), 1
-prep_zkeep:
-    inc hl
-    dec bc
-    ld a, b
-    or c
-    jp nz, prep_zloop
-prep_zplant:
-    ld (hl), 0
-ENDIF
     ret
 
 bench_checksum:
@@ -393,21 +352,12 @@ IF TASK_BYTE_SUM
     ld (_bench_result), hl
     ret
 ENDIF
-IF TASK_STRLEN
-    ld hl, (bench_dst)
-    ld (_bench_result), hl
-    ret
-ENDIF
 IF TASK_SCREEN + TASK_HUFFMAN + TASK_RLE
     ld bc, (_bench_n)
     jp sum_fold
 ENDIF
 IF TASK_ISORT
     ld bc, 40
-    jp sum_fold
-ENDIF
-IF TASK_FADD + TASK_FDIV
-    ld bc, 128
     jp sum_fold
 ENDIF
 IF TASK_HIST
@@ -437,7 +387,11 @@ IF TASK_STRIDE + TASK_MEMCPY
     ld bc, (_bench_n)
     jp sum_fold
 ENDIF
-IF TASK_SCREEN + TASK_HUFFMAN + TASK_RLE + TASK_ISORT + TASK_FADD + TASK_FDIV + TASK_HIST + TASK_CONSTDIV + TASK_WORDDIV + TASK_STRIDE + TASK_MEMCPY
+IF TASK_CRC32 + TASK_FRAME
+    ld bc, 4
+    jp sum_fold
+ENDIF
+IF TASK_SCREEN + TASK_HUFFMAN + TASK_RLE + TASK_ISORT + TASK_HIST + TASK_CONSTDIV + TASK_WORDDIV + TASK_STRIDE + TASK_MEMCPY + TASK_CRC32 + TASK_FRAME
 sum_fold:
     ld hl, 0
     ld a, b

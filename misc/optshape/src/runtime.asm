@@ -3,10 +3,6 @@
 ; helpers those compilers already emit. None of this is the kernel
 ; section, so it is not the kernel-byte score.
 ;
-; _strlen: scan to a zero. smallc and zsdcc take the pointer at sp+2
-; and return the length in HL. sdcccall(1) takes it in HL and returns
-; the length in DE, which is what sdcc's own call site reads back.
-;
 ; gbz80 has no EX (SP),HL. The installed z80asm library does not export
 ; __z80asm__ex_sp_hl either. EXSPHL is the open-coded swap: after
 ; PUSH AF / PUSH DE the word being exchanged sits at SP+4 (this is not
@@ -33,65 +29,6 @@ MACRO EXSPHL
         ex (sp), hl
     ENDIF
 ENDM
-
-    SECTION code_lib
-    PUBLIC _strlen
-
-IF ABI_SDCC1
-_strlen:
-    ld de, 0
-strlen_loop:
-    ld a, (hl)
-    or a
-    jp z, strlen_done
-    inc hl
-    inc de
-    jp strlen_loop
-strlen_done:
-    ret
-ELSE
-_strlen:
-IF __CPU_GBZ80__
-    ld hl, sp+2
-ELSE
-    ld hl, 2
-    add hl, sp
-ENDIF
-    ld a, (hl)
-    inc hl
-    ld h, (hl)
-    ld l, a
-    ld de, 0
-strlen_loop:
-IF __CPU_GBZ80__
-    ld a, (hl+)
-    or a
-    jr z, strlen_done
-    inc de
-    jr strlen_loop
-ELSE
-    ld a, (hl)
-    or a
-    jp z, strlen_done
-    inc hl
-    inc de
-    jp strlen_loop
-ENDIF
-strlen_done:
-    ; sm83 zsdcc reads the length from DE. smallc, and zsdcc on the
-    ; other CPUs, read it from HL.
-    IF __CPU_GBZ80__
-        IF ABI_ZSDCC
-            ; Length is already in DE.
-        ELSE
-            ld h, d
-            ld l, e
-        ENDIF
-    ELSE
-        ex de, hl
-    ENDIF
-    ret
-ENDIF
 
     SECTION code_l_sccz80
 
@@ -500,8 +437,8 @@ ENDIF
 
 IF __CPU_GBZ80__
     ; Integer helpers the gb builds actually call. Kept off the other
-    ; CPUs so those images stay the same bytes. Not inside the float
-    ; guard: isort and const-div need them on every preset.
+    ; CPUs so those images stay the same bytes. isort and const-div
+    ; need them on every preset.
     SECTION code_l_sccz80
     PUBLIC l_or
 l_or:
@@ -568,24 +505,36 @@ __moduint:
     ret
 ENDIF
 
-IF TASK_FADD + TASK_FDIV
-    ; Float kernels. These stay out of code_compiler. math32 itself is
-    ; linked from the CPU's math32 library, not copied here.
+; Integer long helpers for crc32. sccz80 calls l_glong, l_glong2sp,
+; l_plong and l_long_xor; 8080 and 8085 also call l_long_asr_u;
+; 80cc --opt-code-size on 8080 calls l_80cc_load32 and l_80cc_store32.
+; These are not float adapters. They stay out of every other task so
+; those images keep their bytes, and out of code_compiler so they are
+; not the kernel-byte score. DEHL is the long, D the high byte.
+IF TASK_CRC32
     SECTION code_l_sccz80
 
     PUBLIC l_glong
-    PUBLIC l_glonghlp
     PUBLIC l_glong2sp
     PUBLIC l_plong
+    PUBLIC l_long_xor
     PUBLIC l_80cc_load32
     PUBLIC l_80cc_store32
 
-; Fetch long DEHL from (HL). D is the high byte.
-l_glonghlp:
-    ld a, (hl)
+IF __CPU_GBZ80__
+l_glong:
     inc hl
-    ld h, (hl)
-    ld l, a
+    inc hl
+    inc hl
+    ld d, (hl)
+    dec hl
+    ld e, (hl)
+    dec hl
+    ld a, (hl-)
+    ld l, (hl)
+    ld h, a
+    ret
+ELSE
 l_glong:
     ld e, (hl)
     inc hl
@@ -597,8 +546,8 @@ l_glong:
     ld l, a
     ex de, hl
     ret
+ENDIF
 
-; Fetch long from HL and leave it on the stack in place of this call.
 l_glong2sp:
     ld e, (hl)
     inc hl
@@ -612,7 +561,6 @@ l_glong2sp:
     push de
     jp (hl)
 
-; Store DEHL at (BC), low byte first.
 l_plong:
     ld a, l
     ld (bc), a
@@ -653,303 +601,106 @@ l_80cc_store32:
     ld (hl), d
     ret
 
+IF __CPU_Z80__
+l_long_xor:
+    exx
+    pop bc
+    exx
+    pop bc
+    ld a, c
+    xor l
+    ld l, a
+    ld a, b
+    xor h
+    ld h, a
+    pop bc
+    ld a, c
+    xor e
+    ld e, a
+    ld a, b
+    xor d
+    ld d, a
+    exx
+    push bc
+    exx
+    ret
+ENDIF
+
 IF __CPU_GBZ80__
-    ; math32_gbz80 calls l_neg_dehl. inc de is legal here. 8080 and
-    ; 8085 math32 do not call it, and their assemblers reject inc de,
-    ; so this copy stays on gbz80. The z80 copy below is unchanged.
-    PUBLIC l_neg_dehl
-l_neg_dehl:
-    ld a, l
-    cpl
-    ld l, a
-    ld a, h
-    cpl
-    ld h, a
-    ld a, e
-    cpl
-    ld e, a
-    ld a, d
-    cpl
-    ld d, a
-    inc l
-    ret nz
-    inc h
-    ret nz
-    inc de
-    ret
-
-    ; sccz80 and 80cc call l_f32_add / l_f32_div, which the gbz80
-    ; math32 product does not export. Both are the callee: DEHL is
-    ; the right operand (L = byte 0) and the left operand is under
-    ; the return address.
-IF TASK_FADD
-    PUBLIC l_f32_add
-    EXTERN m32_fsadd_callee
-    defc l_f32_add = m32_fsadd_callee
-    ; zsdcc pushes both floats and cleans them itself (add sp,8).
-    ; Left is the 4 bytes under the return, right is the next 4,
-    ; little-endian. The result zsdcc stores is E, D, L, H as bytes
-    ; 0..3, not math32's L, H, E, D.
-    PUBLIC ___fsadd
-___fsadd:
+l_long_xor:
+    ld bc, hl
     ld hl, sp+2
-    ld c, (hl)
-    inc hl
-    ld b, (hl)
-    inc hl
-    ld e, (hl)
-    inc hl
-    ld d, (hl)
-    push de
-    push bc
-    ld hl, sp+10
     ld a, (hl+)
+    xor c
     ld c, a
     ld a, (hl+)
+    xor b
     ld b, a
     ld a, (hl+)
+    xor e
     ld e, a
     ld a, (hl)
+    xor d
     ld d, a
-    ld l, c
-    ld h, b
-    call m32_fsadd_callee
-    ld c, l
-    ld b, h
-    ld l, e
-    ld h, d
-    ld e, c
-    ld d, b
-    ret
-ENDIF
-IF TASK_FDIV
-    PUBLIC l_f32_div
-    EXTERN m32_fsdiv_callee
-    defc l_f32_div = m32_fsdiv_callee
-    PUBLIC ___fsdiv
-___fsdiv:
-    ld hl, sp+2
-    ld c, (hl)
-    inc hl
-    ld b, (hl)
-    inc hl
-    ld e, (hl)
-    inc hl
-    ld d, (hl)
-    push de
+    ld hl, bc
+    pop bc
+    add sp, 4
     push bc
-    ld hl, sp+10
-    ld a, (hl+)
-    ld c, a
-    ld a, (hl+)
-    ld b, a
-    ld a, (hl+)
-    ld e, a
-    ld a, (hl)
-    ld d, a
-    ld l, c
-    ld h, b
-    call m32_fsdiv_callee
-    ld c, l
-    ld b, h
-    ld l, e
-    ld h, d
-    ld e, c
-    ld d, b
     ret
-ENDIF
 ENDIF
 
-IF __CPU_Z80
-    ; z80 m32_fsadd_callee negates a mantissa with this helper.
-    ; inc de is not an 8080 instruction; 8080 and 8085 math32 do not call it.
-    PUBLIC l_neg_dehl
-l_neg_dehl:
+IF __CPU_8080__ | __CPU_8085__
+    PUBLIC l_long_asr_u
+
+l_long_xor:
+    pop bc
+    ex de, hl
+    ex (sp), hl
     ld a, l
-    cpl
+    xor e
     ld l, a
     ld a, h
-    cpl
+    xor d
     ld h, a
-    ld a, e
-    cpl
-    ld e, a
-    ld a, d
-    cpl
-    ld d, a
-    inc l
-    ret nz
-    inc h
-    ret nz
-    inc de
-    ret
-
-    ; Upstream sdcc 4.6 sdcccall(1) returns a float with DE = the low
-    ; word (E = byte 0) and HL = the high word (H = byte 3). The right
-    ; operand is pushed in memory order and the callee drops it.
-    ; math32 wants D = byte 3 and the left operand under the return.
-    ; zsdcc calls ___fsadd_callee / ___fsdiv_callee instead, which the
-    ; math32 library already provides, so those names are not defined here.
-    SECTION code_l_sdcc
-    ; zsdcc -SO2/--opt-code-size copies a float through IX. The library
-    ; was built for the IX frame, which is what zsdcc emits here.
-    PUBLIC ____sdcc_4_push_hlix
-    PUBLIC ____sdcc_4_copy_srcd_hlix_dst_deix
-    PUBLIC ____sdcc_4_ldi_save_bc
-    PUBLIC ____sdcc_4_copy_src_mhl_dst_deix_0
-
-____sdcc_4_push_hlix:
-    pop af
-    push af
-    push af
-    push af
-    push de
-    push ix
     pop de
-    add hl, de
-    ex de, hl
-    ld hl, 4
-    add hl, sp
-    ex de, hl
-    ldi
-    ldi
-    ldi
-    ld a, (hl)
-    ld (de), a
-    inc bc
-    inc bc
-    inc bc
-    pop de
-    ret
-
-____sdcc_4_copy_srcd_hlix_dst_deix:
-    push ix
-    EXSPHL
-    add hl, de
-    ex de, hl
-    pop hl
-    add hl, de
-    ldi
-    ldi
-    ldi
-    ld a, (hl)
-    ld (de), a
-    ret
-
-____sdcc_4_copy_src_mhl_dst_deix_0:
-    ldi
-    ldi
-    ldi
-    ld a, (hl)
-    ld (de), a
-    inc bc
-    inc bc
-    inc bc
-    ret
-
-    defc ____sdcc_4_ldi_save_bc = ____sdcc_4_copy_src_mhl_dst_deix_0
-
-    PUBLIC ___fsadd
-    PUBLIC ___fsdiv
-    PUBLIC ___addsf3
-    PUBLIC ___divsf3
-    PUBLIC __fadd
-    PUBLIC __fdiv
-    PUBLIC __tmp32
-    EXTERN m32_fsadd_callee
-    EXTERN m32_fsdiv_callee
-
-; llvm-z80 names the same sdcccall(1) soft-float entry ___addsf3.
-    defc ___addsf3 = ___fsadd
-    defc ___divsf3 = ___fsdiv
-
-___fsadd:
-    xor a
-    jp fs_sdcc_op
-___fsdiv:
-    ld a, 1
-fs_sdcc_op:
-    ld (fs_op), a
-    ld a, e
-    ld (fs_left), a
-    ld a, d
-    ld (fs_left+1), a
+    ex (sp), hl
     ld a, l
-    ld (fs_left+2), a
+    xor e
+    ld e, a
     ld a, h
-    ld (fs_left+3), a
+    xor d
+    ld d, a
     pop hl
-    ld (fs_ret), hl
+    push bc
+    ret
+
+; Primary long on the stack, shift count in L. Unsigned.
+l_long_asr_u:
+    pop bc
+    ld a, l
     pop hl
     pop de
-    ld (fs_rhl), hl
-    ld (fs_rde), de
-    ld hl, (fs_ret)
-    push hl
-    ld hl, (fs_left+2)
-    push hl
-    ld hl, (fs_left)
-    push hl
-    ld de, (fs_rde)
-    ld hl, (fs_rhl)
-    ld a, (fs_op)
-    or a
-    jp z, fs_sdcc_add
-    call m32_fsdiv_callee
-    jp fs_sdcc_ret
-fs_sdcc_add:
-    call m32_fsadd_callee
-fs_sdcc_ret:
-    push hl
-    ex de, hl
-    pop de
+    push bc
+    and 31
+    ret z
+    ld b, a
+crc_asr:
+    and a
+    ld a, d
+    rra
+    ld d, a
+    ld a, e
+    rra
+    ld e, a
+    ld a, h
+    rra
+    ld h, a
+    ld a, l
+    rra
+    ld l, a
+    dec b
+    jp nz, crc_asr
     ret
-
-; uc80: DEHL is the left binary32 (L = byte 0, D = byte 3) and __tmp32
-; is the right one, little-endian. math32 wants the right in DEHL and
-; the left under the return address, which it drops. The result is
-; the same DEHL order uc80 stores.
-__fadd:
-    ld (fs_left), hl
-    ld (fs_left+2), de
-    ld hl, (fs_left+2)
-    push hl
-    ld hl, (fs_left)
-    push hl
-    ld hl, (__tmp32+2)
-    ld d, h
-    ld e, l
-    ld hl, (__tmp32)
-    call m32_fsadd_callee
-    ret
-
-__fdiv:
-    ld (fs_left), hl
-    ld (fs_left+2), de
-    ld hl, (fs_left+2)
-    push hl
-    ld hl, (fs_left)
-    push hl
-    ld hl, (__tmp32+2)
-    ld d, h
-    ld e, l
-    ld hl, (__tmp32)
-    call m32_fsdiv_callee
-    ret
-
-    SECTION bss
-fs_left:
-    defs 4
-fs_rde:
-    defs 2
-fs_rhl:
-    defs 2
-fs_ret:
-    defs 2
-fs_op:
-    defb 0
-__tmp32:
-    defs 4
 ENDIF
 ENDIF
 
