@@ -26,7 +26,7 @@
 rle_next:
     ld a, b
     or a
-    IF __CPU_GBZ80__
+    IF __CPU_GBZ80__ | (__CPU_Z80__ & (1 - OPT_SPEED))
     jr nz, rle_dec
     ELSE
     jp nz, rle_dec
@@ -45,7 +45,7 @@ rle_dec:
     dec b
     ld a, c
     or a
-    IF __CPU_GBZ80__
+    IF __CPU_GBZ80__ | (__CPU_Z80__ & (1 - OPT_SPEED))
     jr nz, rle_out
     ELSE
     jp nz, rle_out
@@ -62,6 +62,7 @@ IF __CPU_GBZ80__
     ld c, a
     ld a, (hl+)
     ld (rle_buf), a
+IF OPT_SPEED
     jr rle_out
 rle_gb_lit:
     ld a, (hl+)
@@ -69,12 +70,24 @@ rle_gb_lit:
     inc de
     jr rle_next
 ELSE
+    ; The literal shares rle_store. One extra jr, and the inlined
+    ; store goes away. Size ticks are not the score.
+    jr rle_out
+rle_gb_lit:
+    ld a, (hl+)
+    jr rle_store
+ENDIF
+ELSE
     ; Compare the escape byte in place, as the gbz80 arm does:
     ; cp (hl) leaves HL on the literal, so neither the push bc
     ; park nor a second load is needed on the literal path.
     ld a, (rle_esc)
     cp (hl)
+    IF __CPU_Z80__ & (1 - OPT_SPEED)
+    jr nz, rle_lit
+    ELSE
     jp nz, rle_lit
+    ENDIF
     inc hl
     ld a, (hl)
     inc hl
@@ -86,26 +99,33 @@ ENDIF
 rle_out:
     dec c
     ld a, (rle_buf)
+rle_store:
     ld (de), a
     inc de
-    IF __CPU_GBZ80__
+    IF __CPU_GBZ80__ | (__CPU_Z80__ & (1 - OPT_SPEED))
     jr rle_next
     ELSE
     jp rle_next
     ENDIF
+    ; rle_lit is not reached on gbz80 (that path is rle_gb_lit).
+    ; Emitting it there was four dead bytes in both goals.
+IF 1 - __CPU_GBZ80__
 rle_lit:
-IF __CPU_GBZ80__
-ELSE
     ld a, (hl)
     inc hl
-ENDIF
+IF OPT_SPEED
     ld (de), a
     inc de
-    IF __CPU_GBZ80__
-    jr rle_next
-    ELSE
     jp rle_next
+ELSE
+    ; Share rle_store. The extra jump is unscored on the size body.
+    IF __CPU_Z80__
+    jr rle_store
+    ELSE
+    jp rle_store
     ENDIF
+ENDIF
+ENDIF
 
 rle_done:
     INCLUDE "epilogue.inc"
