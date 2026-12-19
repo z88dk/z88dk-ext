@@ -12,13 +12,17 @@
 ; the count; dec ixh is the page countdown). The low byte is an outi
 ; unroll, then an otir of the remainder below the unroll width.
 ; outi is 16 T and otir is 21 T, so the unroll is faster and still a
-; fixed body. The width fills each ABI budget: eight outi on smallc
-; (77 bytes of the 78-byte cap from its 14-byte size reference) and
-; sdcccall(1) (75 of 76), sixteen on zsdcc (103 of 108 from its
-; 27-byte size reference; a 4-outi body there measured 5104 T
-; against 4572 T for sixteen). C is the port 0xD0. outi puts the
-; post-decrement B on the high address byte; the checker compares
-; the low 8 bits.
+; fixed body. The width is eight outi on every ABI (69 bytes on
+; smallc of its 78-byte cap, 67 on sdcccall(1) of 76, 79 on zsdcc
+; of the 81-byte cap its 17-byte size reference allows). zsdcc
+; once ran sixteen wide (103 of 108) from its old 27-byte size
+; entry, which parked the count in memory; the entry now keeps
+; the count in A and the size reference is 17 bytes, so sixteen
+; no longer fits and eight is the widest body in budget (4707 T
+; against 4572 T for the old sixteen-wide body). The remainder
+; rides on the stack (push af / pop af), not in a bss byte. C is
+; the port 0xD0. outi puts the post-decrement B on the high
+; address byte; the checker compares the low 8 bits.
 ;
 ; 8080 and 8085 speed: one odd byte, then one stack pair per trip.
 ;   8080 pair: pop de 10 / ld a,e 5 / out 10 / ld a,d 5 / out 10 = 40 T,
@@ -35,11 +39,18 @@ IF __CPU_GBZ80__
 
 IF ABI_SMALLC
 _kernel:
+    ; The size loop loads only the low byte of n (into C, then B):
+    ; it is the scored-page B-counter, so the high-byte load on
+    ; the size path was dead. The speed body still needs both.
     ld hl, sp+2
     ld c, (hl)
     inc hl
+IF OPT_SPEED
     ld b, (hl)
     ld hl, sp+4
+ELSE
+    inc hl
+ENDIF
     ld a, (hl+)
     ld h, (hl)
     ld l, a
@@ -59,8 +70,10 @@ IF ABI_ZSDCC
 _kernel:
     ld hl, sp+6
     ld c, (hl)
+IF OPT_SPEED
     inc hl
     ld b, (hl)
+ENDIF
     ld hl, sp+4
     ld a, (hl+)
     ld h, (hl)
@@ -186,15 +199,17 @@ IF OPT_SPEED
     ld h, (hl)
     ld l, a
 ELSE
+    ; HL holds n after the ex (sp),hl above. The low byte rides
+    ; in A across the second ex (sp),hl (which restores src to
+    ; HL and the argument block for the caller) and lands in B,
+    ; the counter. The old entry parked both bytes of n in
+    ; memory (se_nlo/se_nhi); the high byte was never read on
+    ; this path, and the low byte needs no memory park.
     ld a, l
-    ld (se_nlo), a
-    ld a, h
-    ld (se_nhi), a
     ex (sp), hl
     push hl
     push bc
     push de
-    ld a, (se_nlo)
     ld b, a
 se_loop_zsdcc:
     ld a, (hl)
@@ -227,14 +242,14 @@ IF OPT_SPEED
 se_speed:
 IF __CPU_Z80
     ; HL = src, BC = n. DE is the sdcccall(1) return address.
-    ld a, b
-    or c
-    jr z, se_ret
-    push bc
-    pop ix
+    ; The b = 0 test replaces the old two tests (n = 0, then
+    ; b = 0): se_low with c = 0 takes the remainder path and
+    ; emits nothing, so n = 0 needs no test of its own here.
     ld a, b
     or a
     jr z, se_low
+    push bc
+    pop ix
     ld c, 0xD0
 se_page:
     ld b, 0
@@ -246,36 +261,28 @@ se_page:
     jr z, se_ret
     ld c, a
 se_low:
-    ; C is the remaining low count, 1..255. IX is free after this.
-IF ABI_ZSDCC
-    ld a, c
-    and 15
-    ld (se_rem), a
-    ld a, c
-    and 0xF0
-ELSE
+    ; C is the remaining low count, 0..255. IX is free after this.
+    ; Eight outi per trip on every ABI. zsdcc once ran sixteen
+    ; wide, but its size entry shrank (see the zsdcc size body),
+    ; which cut the budget from 108 to 81 bytes; sixteen no
+    ; longer fits, and eight is the widest body that does. The
+    ; remainder (count & 7) rides on the stack across the main
+    ; loop (push af / pop af) instead of the se_rem byte in bss.
     ld a, c
     and 7
-    ld (se_rem), a
+    push af
     ld a, c
     and 0xF8
-ENDIF
     jr z, se_dorem
     ld b, a
     ld c, 0xD0
 se_main:
-IF ABI_ZSDCC
-    REPT 16
-        outi
-    ENDR
-ELSE
     REPT 8
         outi
     ENDR
-ENDIF
     jr nz, se_main
 se_dorem:
-    ld a, (se_rem)
+    pop af
     or a
     jr z, se_ret
     ld b, a
@@ -334,16 +341,8 @@ ENDIF
 ENDIF
 
     SECTION bss
-IF ABI_ZSDCC
-se_nlo:
-    defb 0
-se_nhi:
-    defb 0
-ENDIF
 IF OPT_SPEED
 IF __CPU_Z80
-se_rem:
-    defb 0
 ELSE
 se_spsave:
     defw 0

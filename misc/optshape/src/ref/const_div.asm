@@ -6,7 +6,8 @@
 ;
 ; Size: sixteen restoring steps with the divisor baked in as
 ; cp 10, in a code_lib helper the kernel calls. One call per word
-; is the shortest shape.
+; is the shortest shape. The z80 size body jumps with jr (both
+; targets are in range); its ticks are not the score.
 ;
 ; Speed: the thirteen restoring steps that can change the result,
 ; unrolled in the kernel (div10_steps.inc). The top three dividend
@@ -170,7 +171,11 @@ ELSE
 cd_loop:
     ld a, b
     or c
+IF __CPU_Z80__
+    jr z, cd_done
+ELSE
     jp z, cd_done
+ENDIF
     push bc
     ld c, (hl)
     inc hl
@@ -189,7 +194,11 @@ cd_loop:
     pop hl
     pop bc
     dec bc
+IF __CPU_Z80__
+    jr cd_loop
+ELSE
     jp cd_loop
+ENDIF
 cd_done:
 
     INCLUDE "epilogue.inc"

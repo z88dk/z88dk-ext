@@ -17,7 +17,17 @@
 ;   8080: add a,(hl) 7 / inc hl 5 / dec b 5 / jp nz 10 = 27 T
 ;   8085: add a,(hl) 7 / inc hl 6 / dec b 4 / jp nz 10 = 27 T
 
+IF OPT_SPEED | (__CPU_GBZ80__ & ABI_ZSDCC)
     INCLUDE "prologue.inc"
+ELSE
+    ; Size bodies count the low byte only, so the entry is
+    ; prologue_lo (no high-byte load). gbz80 zsdcc keeps the
+    ; full prologue: its lo entry would cut the size reference
+    ; to 25 bytes and the speed budget to 100, under the
+    ; 102-byte speed body, and no faster-in-100 body passes
+    ; the 5 percent entry rule (see the gbz80 speed notes).
+    INCLUDE "prologue_lo.inc"
+ENDIF
 
 IF __CPU_GBZ80__
     ; add a,(hl) is 8 and inc hl is 8. Sixteen adds share one
@@ -38,6 +48,7 @@ IF OPT_SPEED
     dec d
     jr z, bs_lowsetup
     dec d
+bs_ld16:
     ld b, 16
 bs_body:
     REPT 16
@@ -51,17 +62,18 @@ bs_body:
     dec d
     jr z, bs_lowsetup
     dec d
-    ld b, 16
-    jr bs_body
+    jr bs_ld16
 bs_lowsetup:
-    ld d, 0xFF
+    ; D is 0 on both entries (the b = 0 test above and the
+    ; dec d test in the body tail), so dec d makes the 0xFF
+    ; low-phase mark in one byte instead of ld d,0xFF.
+    dec d
     ld b, c
     srl b
     srl b
     srl b
     srl b
-    jr z, bs_peel0
-    jr bs_body
+    jr nz, bs_body
 bs_peel0:
     ld d, a
     ld a, c

@@ -97,9 +97,9 @@ jobs:
           path: ${{ github.workspace }}/.optshape-tools/bin
           key: z88dk-host-${{ hashFiles('misc/optshape/tools/z88dk-host.commit', 'misc/optshape/tools/build-ticks.sh', 'misc/optshape/tools/host-patches/*.patch') }}
 
-      # zcc stays in the image (Alpine/musl). This step only writes a shim
-      # and copies math32 libraries. It does not build z88dk from source.
-      - name: Set up zcc shim and math32 libraries
+      # zcc stays in the image (Alpine/musl). This step only writes a shim.
+      # It does not build z88dk from source.
+      - name: Set up zcc shim
         run: misc/optshape/tools/setup-z88dk.sh "$GITHUB_WORKSPACE/.optshape-tools"
 
       - name: Export tool paths

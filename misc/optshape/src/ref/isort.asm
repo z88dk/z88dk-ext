@@ -11,20 +11,21 @@
 ; the signed Coleco order, and an equal key stops the shift.
 ;
 ; % 20 is a running counter, % 8 is AND 7 of the low byte of i, which
-; is i % 8 for every uint16 i. i and n are full 16-bit counts. jp is
-; used on z80, 8080 and 8085 (jr and djnz are not 8080 or 8085
-; instructions; a taken jp is also cheaper than a taken jr on z80).
-; On gbz80 a taken jp costs more than a taken jr, so the hot
-; is_while / is_place / is_sfor jumps are jr there.
+; is i % 8 for every uint16 i. i and n are full 16-bit counts. Jumps
+; go through the IJ* macros below: jr on gbz80 (flat 8 cycles,
+; taken or not, against jp at 12-16) and in the z80 size body
+; (one byte less per jump, ticks unscored there), jp in the z80
+; speed body (taken jp 10 T beats taken jr 12 T on the hot
+; back-edges) and always on 8080 and 8085, which have no jr.
 ;
-; The Coleco Y key (stored byte + 32) is inlined at both sort sites
-; of the size body. BC is free inside is_sort, so the key lives in C
-; and the shift index j in B for the whole inner loop. so_i and
-; so_temp stay in memory, touched once per insertion. A subroutine
-; for the key cost a call and a return at every compare: inlining it
-; and keeping key/j in BC measured 1845717 T on z80 smallc against
-; 2278026 T for the memory-variable subroutine form, at 305 kernel
-; bytes. That body is the size reference. It sets the speed budget.
+; The Coleco Y key (stored byte + 32) is computed once, in is_key,
+; and both size-body sort sites call it. BC is free inside is_sort,
+; so the key lives in C and the shift index j in B for the whole
+; inner loop. so_i and so_temp stay in memory, touched once per
+; insertion. The call costs ticks the size score does not use. A
+; memory-resident key measured 2278026 T against 1845717 T for the
+; inlined register form on z80 smallc; the speed body does not use
+; this routine. The size body sets the speed budget.
 ;
 ; Speed (OPT_SPEED): the same outer update, with the key kept in a
 ; 20-byte table. Before the n loop, is_keys[i] = sprite[i].y + 32.
@@ -39,6 +40,53 @@
 
     INCLUDE "prologue.inc"
 
+; Jump choice for this file. gbz80 takes jr everywhere in range
+; (a flat 8 cycles against jp at 12-16, and one byte less). The
+; z80 size body also takes jr: its ticks are not the score, and
+; every converted jump is a byte. The z80 speed body keeps jp,
+; whose taken form (10 T) beats taken jr (12 T) on the hot
+; back-edges. 8080 and 8085 have no jr and always take jp.
+    MACRO IJZ lab
+IF __CPU_GBZ80__ | (__CPU_Z80__ & (1 - OPT_SPEED))
+        jr z, lab
+    ELSE
+        jp z, lab
+    ENDIF
+    ENDM
+
+    MACRO IJNZ lab
+IF __CPU_GBZ80__ | (__CPU_Z80__ & (1 - OPT_SPEED))
+        jr nz, lab
+    ELSE
+        jp nz, lab
+    ENDIF
+    ENDM
+
+    MACRO IJC lab
+IF __CPU_GBZ80__ | (__CPU_Z80__ & (1 - OPT_SPEED))
+        jr c, lab
+    ELSE
+        jp c, lab
+    ENDIF
+    ENDM
+
+    MACRO IJNC lab
+IF __CPU_GBZ80__ | (__CPU_Z80__ & (1 - OPT_SPEED))
+        jr nc, lab
+    ELSE
+        jp nc, lab
+    ENDIF
+    ENDM
+
+    MACRO IJMP lab
+IF __CPU_GBZ80__ | (__CPU_Z80__ & (1 - OPT_SPEED))
+        jr lab
+    ELSE
+        jp lab
+    ENDIF
+    ENDM
+
+
     ld (is_n), bc
     ld de, is_sprites
     ld b, 80
@@ -48,7 +96,7 @@ is_copy:
     inc hl
     inc de
     dec b
-    jp nz, is_copy
+    IJNZ is_copy
     ld hl, is_list
     ld b, 20
     ld c, 0
@@ -57,7 +105,7 @@ is_id:
     inc hl
     inc c
     dec b
-    jp nz, is_id
+    IJNZ is_id
     xor a
     ld (is_i), a
     ld (is_i+1), a
@@ -74,25 +122,32 @@ is_keyfill:
     add a, 32
     ld (de), a
     inc de
+IF __CPU_8080__
+    inc hl
+    inc hl
+    inc hl
+    inc hl
+ELSE
     ld a, l
     add a, 4
     ld l, a
-    jp nc, is_keyfill_nc
+    IJNC is_keyfill_nc
     inc h
 is_keyfill_nc:
+ENDIF
     dec b
-    jp nz, is_keyfill
+    IJNZ is_keyfill
 ENDIF
 
 is_outer:
     ld a, (is_i)
     ld hl, is_n
     cp (hl)
-    jp nz, is_go
+    IJNZ is_go
     ld a, (is_i+1)
     inc hl
     cp (hl)
-    jp z, is_done
+    IJZ is_done
 is_go:
     ld a, (is_m)
     add a, a
@@ -105,12 +160,12 @@ is_go:
     ld b, 0
     ld a, c
     cp 224
-    jp c, is_wide
+    IJC is_wide
     ld b, 0xFF
 is_wide:
     ld a, (is_i)
     and 7
-    jp nz, is_no30
+    IJNZ is_no30
     ld a, c
     add a, 30
     ld c, a
@@ -121,20 +176,20 @@ is_no30:
     inc bc
     ld a, b
     add a, a
-    jp c, is_neg
+    IJC is_neg
     ld a, c
     sub 208
     ld a, b
     sbc a, 0
-    jp c, is_store
+    IJC is_store
     ld bc, 207
-    jp is_store
+    IJMP is_store
 is_neg:
     ld a, c
     sub 0xE0
     ld a, b
     sbc a, 0xFF
-    jp nc, is_store
+    IJNC is_store
     ld bc, 0xFFE0
 is_store:
     ld a, c
@@ -154,17 +209,17 @@ ENDIF
     ld a, (is_m)
     inc a
     cp 20
-    jp c, is_m_ok
+    IJC is_m_ok
     xor a
 is_m_ok:
     ld (is_m), a
     call is_sort
     ld hl, is_i
     inc (hl)
-    jp nz, is_outer
+    IJNZ is_outer
     inc hl
     inc (hl)
-    jp is_outer
+    IJMP is_outer
 
 is_done:
     pop de
@@ -176,21 +231,35 @@ is_out_list:
     inc hl
     inc de
     dec b
-    jp nz, is_out_list
+    IJNZ is_out_list
     ld hl, is_sprites
     ld b, 20
 is_out_y:
     ld a, (hl)
     ld (de), a
     inc de
+IF __CPU_8080__ | (1 - OPT_SPEED)
+    ; Four inc hl steps the sprite pointer by 4 in 4 bytes,
+    ; against 8 for the add/jp carry form below. On 8080 it is
+    ; also fewer ticks (5 T against 7+5+10), so both bodies use
+    ; it there; on the other CPUs it costs a few ticks more per
+    ; sprite (inc hl is 6 T on z80 and 8085, 8 T on gbz80), so
+    ; the speed bodies keep the add form and only the size
+    ; bodies (whose ticks are not the score) take inc hl.
+    inc hl
+    inc hl
+    inc hl
+    inc hl
+ELSE
     ld a, l
     add a, 4
     ld l, a
-    jp nc, is_out_y_nc
+    IJNC is_out_y_nc
     inc h
 is_out_y_nc:
+ENDIF
     dec b
-    jp nz, is_out_y
+    IJNZ is_out_y
 
     INCLUDE "epilogue.inc"
 
@@ -215,14 +284,7 @@ IF OPT_SPEED
     add hl, de
     ld c, (hl)
 ELSE
-    add a, a
-    add a, a
-    ld e, a
-    ld d, 0
-    ld hl, is_sprites
-    add hl, de
-    ld a, (hl)
-    add a, 32
+    call is_key
     ld c, a
 ENDIF
     pop hl
@@ -231,11 +293,7 @@ ENDIF
 is_while:
     ld a, b
     or a
-IF __CPU_GBZ80__
-    jr z, is_place
-ELSE
-    jp z, is_place
-ENDIF
+    IJZ is_place
     dec hl
     ld a, (hl)
     push hl
@@ -249,34 +307,19 @@ IF OPT_SPEED
     ld a, c
     cp e
 ELSE
-    add a, a
-    add a, a
-    ld e, a
-    ld d, 0
-    ld hl, is_sprites
-    add hl, de
-    ld a, (hl)
-    add a, 32
+    call is_key
     ld e, a
     ld a, c
     cp e
 ENDIF
     pop hl
-IF __CPU_GBZ80__
-    jr nc, is_back
-ELSE
-    jp nc, is_back
-ENDIF
+    IJNC is_back
     ld a, (hl)
     inc hl
     ld (hl), a
     dec hl
     dec b
-IF __CPU_GBZ80__
-    jr is_while
-ELSE
-    jp is_while
-ENDIF
+    IJMP is_while
 is_back:
     inc hl
 is_place:
@@ -285,10 +328,22 @@ is_place:
     ld a, (so_i)
     inc a
     ld (so_i), a
-IF __CPU_GBZ80__
-    jr is_sfor
-ELSE
-    jp is_sfor
+    IJMP is_sfor
+
+    ; Size only. A is a sprite index; A comes back as stored Y + 32.
+    ; DE and HL are scratch. BC is not touched (C is the inserted
+    ; key at the second call).
+IF 1 - OPT_SPEED
+is_key:
+    add a, a
+    add a, a
+    ld e, a
+    ld d, 0
+    ld hl, is_sprites
+    add hl, de
+    ld a, (hl)
+    add a, 32
+    ret
 ENDIF
 
     SECTION bss

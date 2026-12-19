@@ -13,7 +13,13 @@
 ; both paths step the bin address with ld h,0 / add hl,de, so the
 ; fast path is general for any alignment too.
 
+IF OPT_SPEED
     INCLUDE "prologue.inc"
+ELSE
+    ; The size loop counts the low byte in B (ld b,c below), so
+    ; its entry is prologue_lo: no high-byte load.
+    INCLUDE "prologue_lo.inc"
+ENDIF
 
 IF __CPU_GBZ80__
     pop de

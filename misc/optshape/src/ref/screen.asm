@@ -22,7 +22,20 @@
 ;   8080 pair: pop de 10 / ld (hl),e 7 / inc hl 5 / ld (hl),d 7 / inc hl 5
 ;         = 34 T.
 
+IF OPT_SPEED | __CPU_Z80__ | __CPU_8085__
     INCLUDE "prologue.inc"
+ELSE
+    ; The 8080 and gbz80 size loops count the low byte in B
+    ; (ld b,c below), so their entry is prologue_lo. 8085 keeps
+    ; the full prologue even for size: the lo entry would cut
+    ; its size reference to 23 bytes and the speed budget to
+    ; 92, under the 96-byte speed body, with no 4 bytes of
+    ; slack found in that body (the remainder byte rides in
+    ; memory because SP is the source pointer in the pair
+    ; loop, so push af tricks corrupt the stream). z80 keeps
+    ; the full prologue because ldir needs the whole count.
+    INCLUDE "prologue_lo.inc"
+ENDIF
 
 IF __CPU_GBZ80__
     pop de
@@ -44,6 +57,7 @@ IF OPT_SPEED
     jr z, sc_gb_lowsetup
     dec b
     push bc
+sc_gb_ld32:
     ld b, 32
 sc_gb_body:
     REPT 8
@@ -60,17 +74,18 @@ sc_gb_body:
     jr z, sc_gb_lowsetup
     dec b
     push bc
-    ld b, 32
-    jr sc_gb_body
+    jr sc_gb_ld32
 sc_gb_lowsetup:
-    ld b, 0xFF
+    ; B is 0 on both entries (the b = 0 test above and the
+    ; dec b test in the body tail), so dec b makes the 0xFF
+    ; marker in one byte instead of ld b,0xFF.
+    dec b
     push bc
     ld b, c
     srl b
     srl b
     srl b
-    jr z, sc_gb_peel0_pop
-    jr sc_gb_body
+    jr nz, sc_gb_body
 sc_gb_peel0_pop:
     pop bc
 sc_gb_peel0:
@@ -98,7 +113,7 @@ ELSE
 IF __CPU_Z80
     ld a, b
     or c
-    jp z, sc_z80_done
+    jr z, sc_z80_done
     ldir
 sc_z80_done:
 ELSE

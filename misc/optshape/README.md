@@ -4,7 +4,7 @@ This directory is a standalone working example of the optshape
 compiler-lowering benchmark proposed in
 [z88dk/z88dk#3417](https://github.com/z88dk/z88dk/issues/3417).
 The proposal text is the design. This tree is the first slice of that
-design: fourteen base tasks plus fadd and fdiv, four CPUs (z80, 8080, 8085 and sm83), speed and size references, two seeds,
+design: fifteen base tasks, four CPUs (z80, 8080, 8085 and sm83), speed and size references, two seeds,
 and a score whose ceiling is 100.
 
 ![optshape speed and minsize radars](optshape.svg)
@@ -71,16 +71,19 @@ bytes are `__code_compiler_size` from the map, the kernel object only.
 The score is `100 * reference / measured`, half-up to one decimal.
 Equal to the reference is 100.0. A correct result better than the
 reference is an oracle fault: the prove fails and the cell is not
-published as a number above 100. Absent compilers and CPUs are
-`absent`, not 0.
+published as a number above 100. A speed-goal cell is reported as an
+oracle exception instead when its checksum passed, its ticks beat the
+speed reference, and its kernel bytes exceed the speed budget for
+that task, CPU and ABI. The budget is the fair speed class, so a win
+inside it still means the reference is not optimum. The exception is
+not a failure and not a published score. A size-goal cell smaller
+than its reference stays an oracle fault. Absent compilers and CPUs
+are `absent`, not 0.
 
-The slice index is the geometric mean of the fourteen base task scores for
-the speed preset and for the size preset. fadd and fdiv are not in that
-index: fdiv clusters because math32 dominates the time, and fadd's spread
-is mostly the call setup. Their float index is the geometric mean of those two scores,
-published beside the slice index, and only where both were scored. A 0
-in a group makes that index 0. The report names the lowest task. A CPU
-with no math32 product is `no float`, not 0.
+The slice index is the geometric mean of the fifteen task scores for
+the speed preset and for the size preset. An oracle-exception cell is
+omitted, and a missing score is not treated as 0. A 0 in a group
+makes that index 0. The report names the lowest task.
 
 80cc switch-op and word-div pass at every preset on z80, 8080 and
 8085, and the slice index counts those scores. The numbers use the
@@ -104,8 +107,7 @@ read that port. `serial_out.c` crashed there. The clone is freed with
 | --- | --- | --- |
 | byte-sum | wrapping sum of `n` bytes into `dst[0]` | size: B-counter, `inc l`, page-aligned scored n. Speed: `add a,(hl)` / `inc hl`, 16-bit count (26 T/byte on z80, 27 T on 8080 and 8085) |
 | screen-copy | stores through a `volatile` pointer | z80 both goals: `ldir`, skipping n = 0. 8080/8085 size: one-byte `inc l` / `inc e` B-counter. Speed: one odd byte, then two stack pairs per trip, any n and any alignment |
-| serial-out | `__sfr __at 0xD0` | size: one-byte `inc l` B-counter, immediate `out (n),a`. Speed: z80 `otir` pages plus an `outi` unroll filling the ABI budget (eight, or sixteen on zsdcc); 8080/8085 one stack pair per trip |
-| lib-strlen | calls `strlen` and stores the length | speed: `cpir` on z80; ten `cp (hl)` / `jp z` / `inc hl` on 8080 and 8085. Size: `call _strlen` |
+| serial-out | `__sfr __at 0xD0` | size: one-byte `inc l` B-counter, immediate `out (n),a`. Speed: z80 `otir` pages plus an eight-`outi` unroll within the ABI budget; 8080/8085 one stack pair per trip |
 | isort | `spm_sort` of 20 `struct cvu_sprite`, then the stdcbench Y update `n` times | size: inlined Coleco key, key in C and shift index in B. Speed: 20-byte key table, filled once and rewritten after each Y store |
 | huffman | iterative `cvu_get_huffman`, `n` symbols | register-resident walk for both goals. z80 `srl`; 8080 and 8085 `rrca` |
 | rle | `cvu_get_rle`, `n` output bytes | inlined input, `left` in C, escape in memory. One sequence for both goals |
@@ -116,14 +118,8 @@ read that port. `serial_out.c` crashed there. The clone is freed with
 | hist-rmw | `dst[src[i] & 15]++` | speed: `inc (hl)` at base + bin. Size: page-aligned bin in L |
 | stride-store | `dst[k] = 0` for `k = 0, stride, ...` while `k < n`, stride `(src[0] & 7) + 1` | speed: counted stride-1 loop behind one runtime compare, general loop for any other stride. Size: the general loop alone. Bytes the stride skips stay the complement |
 | lib-memcpy | calls `memcpy` | size: three-byte tail jump `jp _memcpy` on every ABI (the entry shape already matches). sdcccall(1) speed: the same jump. Other z80 speed: `ldir`, n = 0 skipped. 8080/8085 speed: count halved so the shift carry is the odd byte, one leading byte, then one stack pair per trip |
-| fadd | 32 runtime `float` additions, `s[i] + s[32 + i]` | `m32_fsadd_callee` plus the call setup, both goals |
-| fdiv | 32 runtime `float` divisions, divisor not zero | `m32_fsdiv_callee` plus the call setup, both goals |
-
-`strlen` is the copy in `src/runtime.asm`, not the z88dk library. The
-size reference's call stays in the kernel section. The body stays in
-`code_lib`, so it is not part of the kernel-byte score. For lib-strlen
-the filler forces every byte before index `n - 1` to be non-zero and
-writes 0 at `n - 1`, so the length is `n - 1`.
+| crc32 | reflected CRC-32 of `n` bytes, init `0xFFFFFFFF`, polynomial `0xEDB88320`, no table | size: one step and an 8-trip counter, state in a register pair. Speed: those eight steps unrolled in the kernel |
+| frame-array | 16-byte local array, `loc[i] = i`, then `acc += loc[src[i] & 15]` and `loc[k]++`. acc is an unsigned int; the fold also includes `loc[15]` and `loc[0]` | one sequence for both goals on every CPU. On z80 it forms `loc[k]` from SP under EXX; elsewhere it walks the same slots from SP. sm83 uses `ld hl,sp+d` |
 
 Screen-copy prefills every destination byte with the complement of the
 source byte at that index. A dropped store fails for every value,
@@ -153,8 +149,7 @@ entry rule at the scored n. Partial unrolling inside the budget is
 allowed. A straight-line chain proportional to n, and a computed-jump
 table, are not, even when they are faster. The published speed score
 uses this budgeted reference. The old fully unrolled ceilings (256
-`ldi`, 256 `outi`, 128 stack pairs, 256 `strlen` steps) are not the
-100 percent score.
+`ldi`, 256 `outi`, 128 stack pairs) are not the 100 percent score.
 
 Size references for byte-sum, 8080/8085 screen-copy and serial-out
 keep the short page-aligned `inc l` loop. That loop sets the budget.
@@ -162,14 +157,19 @@ It is scored on the aligned buffers with n in 224..255, and it is not
 swept. Every speed reference is general: any uint16 n, and buffers
 that are not page-aligned. The proof rebuilds each speed reference
 with 2048-byte buffers at offset 1 mod 256 and checks n = 1, 2, 7,
-64, 255, 256, 257, 512 and 1024 at seed `0x1357`. z80 screen-copy's
+64, 255, 256, 257, 512 and 1024 at seed `0x1357`. crc32 and
+frame-array also check n = 0 and seed `0xACE1` on that image. z80 screen-copy's
 size reference is `ldir`, which is already general, so it is the
-speed reference too. isort's size reference inlines the Coleco key
-and its speed reference is the key table. huffman, rle, switch-op
-and indirect each use one sequence for both goals, so that sequence
-is general. fadd and fdiv do too on z80, 8080 and 8085. On sm83 the
-speed body keeps the absolute-pointer walk and the size body is the
-shorter stack walk; both call the math32 callee.
+speed reference too. isort's size reference calls a shared key
+routine; its speed reference is the key table. huffman and rle each
+use a shorter size body; the speed body stays the faster sequence.
+switch-op and indirect each use one sequence for both goals, so
+that sequence is general. crc32 keeps a shorter size body (an
+8-trip bit loop) and a faster speed body inside the budget that
+size body sets. frame-array uses one general sequence for both
+goals on every CPU. The crc32 state stays in a register pair. The
+frame-array array stays in the frame and every body walks it from
+SP: on z80 under EXX, and on sm83 with `ld hl,sp+d`.
 
 Byte-sum, isort, rle, hist-rmw and word-div are the compute tasks checked by slope
 remainder. Library and I/O tasks are exempt. Screen-copy is not in
@@ -177,9 +177,9 @@ that check. switch-op, indirect and stride-store are not either: the
 opcode and the stride change the per-byte cost. const-div's slope
 rounds to a negative remainder, and the z80 memcpy `ldir` remainder
 sits just over 5 percent, so neither is added.
-fadd and fdiv are not in it either: each runs 32 math32
-calls, and one call dwarfs the back-edge, so `LOOP_COST * n` does not
-describe the loop. Huffman is checked differently: its per-symbol
+crc32 and frame-array are not in it either: the CRC init and the
+16-byte fill are fixed entry costs, and the prove does not require
+them under 5 percent. Huffman is checked differently: its per-symbol
 cost depends on the stream bits, so no fixed slope describes it (the
 marginal slope over n = 225..247 extrapolates to a negative
 intercept). For huffman the runner instead times the n = 0 sweep run
@@ -240,15 +240,15 @@ call. Translated to z88dk-z80asm and linked with the same prologue,
 same page and n = 247, both seeds match the host fold. The Huffman
 human kernel is 290597 T / 205 bytes (smallc and zsdcc) and 290550 T
 / 199 bytes (sdcc1). The walker is 89 bytes and the input helper is
-10. The reference is 207085 T / 188 bytes on z80 smallc and zsdcc,
-221268 / 193 on 8080, 206912 / 188 on 8085, and 207038 / 182 on sdcc1.
+10. The reference is 207080 T / 176 bytes on z80 smallc and zsdcc,
+221268 / 193 on 8080, 206912 / 188 on 8085, and 207033 / 170 on sdcc1.
 The node bytes are copied once onto a page-aligned table; the stream
 pointer is a memory word loaded only at a refill, and the output
 pointer is a memory word stepped at each emit. The RLE human
 kernel is 103257 T / 176 bytes (smallc and zsdcc) and 103210 T / 170
 bytes (sdcc1). The walker is 76 bytes and the input helper is 10. The
-reference is 31432 T / 91 bytes on z80 smallc and zsdcc, 32170 / 91
-on 8080, 30972 / 86 on 8085, and 31385 / 85 on sdcc1. The human kernels
+reference is 26148 T / 87 bytes on z80 smallc and zsdcc, 26486 / 88
+on 8080, 25487 / 83 on 8085, and 26101 / 81 on sdcc1. The human kernels
 are slower and larger on every z80 ABI, so
 the reference keeps one portable sequence per task for both goals.
 8080 and 8085 have no IY form of those routines. isort has no hand
@@ -274,7 +274,7 @@ References follow the ABI of the compiler under test.
 | --- | --- | --- |
 | smallc | sccz80, 80cc | push dst, src, n; caller pops; result in HL |
 | zsdcc | zsdcc, uc80 | push n, src, dst; caller pops; result in HL |
-| sdcccall(1) | upstream sdcc, llvm-z80 | HL = dst, DE = src, n pushed; callee pops n; strlen returns DE |
+| sdcccall(1) | upstream sdcc, llvm-z80 | HL = dst, DE = src, n pushed; callee pops n |
 
 sccz80 and 80cc are built for every CPU in this slice. zsdcc is built
 for z80 and sm83. Upstream sdcc, llvm-z80 and uc80 are built for z80
@@ -285,20 +285,9 @@ and sm83, which have no index registers.
 `src/runtime.asm` vendors the helpers the presets call
 (`l_gint*`, `l_gintspsp`, `l_pint`, `___sdcc_enter_ix`, `l_div_u`,
 `l_divu_16_16x16`, `l_lt`, `l_ne`, `l_uge`, `___moduint`, `___sdcc_call_hl`).
-Float tasks also vendor `l_glong`, `l_glong2sp`, `l_plong`,
-`l_80cc_load32`, `l_80cc_store32` and, on z80, `l_neg_dehl`, the
-zsdcc helpers `____sdcc_4_push_hlix`, `____sdcc_4_ldi_save_bc` and
-`____sdcc_4_copy_srcd_hlix_dst_deix`, plus the upstream-sdcc
-`___fsadd` / `___fsdiv` adapters. isort's `% 20` and the
-Huffman and RLE function pointers lower to the integer helpers. They
-are outside `code_compiler`. The link does not use a z88dk clib.
-Float tasks link that CPU's math32 library and nothing else from the
-clib. `compilers.toml` is not given a math flag; the runner appends
-`--math32` for those tasks only. The reference map must name the
-math32 callee it calls; compiler builds are scored by their checksum
-either way, and any float image whose map references `printf` fails
-the prove. A CPU is `no float` only when neither the product list
-nor the built math32 library is present.
+isort's `% 20` and the Huffman and RLE function pointers lower to
+those integer helpers. They are outside `code_compiler`. The link
+does not use a z88dk clib.
 
 ## Compilers and presets
 
@@ -341,7 +330,7 @@ scripts/optshape.py   build, patch, time, score, write REPORT.md
 scripts/make_web.py   read REPORT.md and write optshape.svg
 scripts/io_log.lua    ticks io_out log
 src/harness.asm       seed, fill, markers, checksum
-src/runtime.asm       strlen, memcpy and the size-preset helpers
+src/runtime.asm       memcpy and the size-preset helpers
 src/kernels/          the C kernels, plus the broken byte-sum
 src/ref/              per-CPU, per-ABI reference asm
 REPORT.md             last prove run
@@ -351,7 +340,7 @@ tools/build-sdcc.sh   SDCC trunk build used by the daily action
 tools/build-ticks.sh  host z88dk-ticks and z88dk-z80asm from the pin
 tools/z88dk-host.commit
                       z88dk commit those host tools are built from
-tools/setup-z88dk.sh  docker zcc shim and extracted math32 libraries
+tools/setup-z88dk.sh  docker zcc shim
 tools/stamps.py       compare compiler stamps with the data branch
 scripts/make_wiki.py  wiki Optshape.md from REPORT.md
 wiki/Optshape.template.md
@@ -370,8 +359,7 @@ asset `LLVM-Z80-nightly-Linux-X64.tar.xz`. SDCC is a build of
 trunk SHA and `tools/build-sdcc.sh`. uc80 and um80 are the current PyPI
 wheels, installed into a virtualenv. z88dk is the `z88dk/z88dk:latest`
 image: `zcc` is a `docker run` shim that mounts the workspace at the
-same absolute path, and the math32 libraries are copied out of the
-image so `z88dk_root()` and `has_math32()` see them beside that shim.
+same absolute path.
 `z88dk-ticks` and `z88dk-z80asm` are built on the host from the commit
 in `tools/z88dk-host.commit`. That pin is z88dk master
 `e6a7463ff69fe7b03bc7caa6c8d8af140b4730c7` (2026-12-18). The z80-bench

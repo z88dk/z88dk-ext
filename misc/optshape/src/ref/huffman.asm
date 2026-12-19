@@ -39,7 +39,17 @@
     ld (hf_dst), de
     ENDIF
     ld de, hf_nodes
+    ; The 32 node bytes and root/ls/bs/rs are contiguous in the
+    ; source. The size body copies all 36 in the loop already
+    ; started (bss puts the four parameters immediately after
+    ; hf_nodes). The speed body keeps a 32-byte loop plus a
+    ; direct parameter copy: four more loop trips cost more
+    ; ticks than ldir or four stores, and that body is the score.
+IF OPT_SPEED
     ld b, 32
+ELSE
+    ld b, 36
+ENDIF
 hf_copy:
 IF __CPU_GBZ80__
     ld a, (hl+)
@@ -52,11 +62,20 @@ ELSE
     inc de
 ENDIF
     dec b
-    IF __CPU_GBZ80__
+    IF __CPU_GBZ80__ | (__CPU_Z80__ & (1 - OPT_SPEED))
     jr nz, hf_copy
     ELSE
     jp nz, hf_copy
     ENDIF
+IF OPT_SPEED
+IF __CPU_Z80__
+    ; root, ls, bs, rs are four contiguous bytes in bss (see the
+    ; layout at the end): one ldir replaces four load/store
+    ; pairs, smaller and a few ticks faster.
+    ld de, hf_root
+    ld bc, 4
+    ldir
+ELSE
     ld a, (hl)
     ld (hf_root), a
     inc hl
@@ -69,6 +88,8 @@ ENDIF
     ld a, (hl)
     ld (hf_rs), a
     inc hl
+ENDIF
+ENDIF
     IF __CPU_GBZ80__
     ld a, l
     ld (hf_ip), a
@@ -110,7 +131,7 @@ hf_sym:
 hf_walk:
     ld a, b
     cp 8
-    IF __CPU_GBZ80__
+    IF __CPU_GBZ80__ | (__CPU_Z80__ & (1 - OPT_SPEED))
     jr nz, hf_shift
     ELSE
     jp nz, hf_shift
@@ -135,7 +156,7 @@ hf_walk:
     ld (hf_ip), hl
     ENDIF
     ld b, 0
-    IF __CPU_GBZ80__
+    IF __CPU_GBZ80__ | (__CPU_Z80__ & (1 - OPT_SPEED))
     jr hf_bit
     ELSE
     jp hf_bit
@@ -152,7 +173,7 @@ hf_bit:
     inc b
     ld a, c
     and 1
-    IF __CPU_GBZ80__
+    IF __CPU_GBZ80__ | (__CPU_Z80__ & (1 - OPT_SPEED))
     jr nz, hf_right
     ELSE
     jp nz, hf_right
@@ -161,7 +182,7 @@ hf_bit:
     ld e, a
     ld a, d
     cp e
-    IF __CPU_GBZ80__
+    IF __CPU_GBZ80__ | (__CPU_Z80__ & (1 - OPT_SPEED))
     jr c, hf_left_in
     ELSE
     jp c, hf_left_in
@@ -170,20 +191,20 @@ hf_bit:
     ld e, a
     ld a, d
     cp e
-    IF __CPU_GBZ80__
+    IF __CPU_GBZ80__ | (__CPU_Z80__ & (1 - OPT_SPEED))
     jr nc, hf_left_in
     ELSE
     jp nc, hf_left_in
     ENDIF
     ld e, 0
-    IF __CPU_GBZ80__
+    IF __CPU_GBZ80__ | (__CPU_Z80__ & (1 - OPT_SPEED))
     jr hf_emit
     ELSE
     jp hf_emit
     ENDIF
 hf_left_in:
     ld e, 0
-    IF __CPU_GBZ80__
+    IF __CPU_GBZ80__ | (__CPU_Z80__ & (1 - OPT_SPEED))
     jr hf_down
     ELSE
     jp hf_down
@@ -193,13 +214,13 @@ hf_right:
     ld e, a
     ld a, d
     cp e
-    IF __CPU_GBZ80__
+    IF __CPU_GBZ80__ | (__CPU_Z80__ & (1 - OPT_SPEED))
     jr c, hf_right_in
     ELSE
     jp c, hf_right_in
     ENDIF
     ld e, 1
-    IF __CPU_GBZ80__
+    IF __CPU_GBZ80__ | (__CPU_Z80__ & (1 - OPT_SPEED))
     jr hf_emit
     ELSE
     jp hf_emit
@@ -213,7 +234,7 @@ hf_down:
     ld hl, hf_nodes
     ld l, a
     ld d, (hl)
-    IF __CPU_GBZ80__
+    IF __CPU_GBZ80__ | (__CPU_Z80__ & (1 - OPT_SPEED))
     jr hf_walk
     ELSE
     jp hf_walk
@@ -244,9 +265,15 @@ hf_emit:
     ELSE
     ld (hf_dst), hl
     ENDIF
-    ; The walk back to hf_sym is more than 127 bytes on gbz80, so jr
-    ; does not reach. Both CPUs use jp.
+    ; The walk back to hf_sym is more than 127 bytes on gbz80, so that
+    ; CPU keeps jp. On z80 the size body is dense enough that jr
+    ; reaches; its ticks are not the score. The speed body keeps jp
+    ; (taken jp is 10 T, taken jr is 12 T).
+    IF __CPU_Z80__ & (1 - OPT_SPEED)
+    jr hf_sym
+    ELSE
     jp hf_sym
+    ENDIF
 
 hf_stop:
 hf_done:
@@ -262,12 +289,9 @@ hf_done:
     ALIGN 256
 hf_nodes:
     defs 32
-hf_n:
-    defw 0
-hf_dst:
-    defw 0
-hf_ip:
-    defw 0
+    ; Immediately after the nodes so the size body's 36-byte copy
+    ; lands root/ls/bs/rs without a second loop. Lookups only use
+    ; offsets 0..31, so these four bytes stay off the node page.
 hf_root:
     defb 0
 hf_ls:
@@ -276,3 +300,9 @@ hf_bs:
     defb 0
 hf_rs:
     defb 0
+hf_n:
+    defw 0
+hf_dst:
+    defw 0
+hf_ip:
+    defw 0
