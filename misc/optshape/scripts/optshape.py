@@ -117,10 +117,11 @@ LOOP_COST = {
     ("word-div", "8085"): 583.0,
     # sm83 costs are the measured (ticks(247)-ticks(225))/22 slope,
     # rounded down so ticks(247) - cost*247 stays in [0, 0.05*ticks).
-    # byte-sum 19.636 -> 19 (remainder 15). isort 7552.545 -> 7552.
+    # byte-sum 19.636 -> 19 (remainder 15). isort 7389.636 -> 7389
+    # (was 7552.545 before the cold jumps went jr on gbz80).
     # rle 100.364 -> 100. hist-rmw 88 exactly. word-div 529.091 -> 529.
     ("byte-sum", "sm83"): 19.0,
-    ("isort", "sm83"): 7552.0,
+    ("isort", "sm83"): 7389.0,
     ("rle", "sm83"): 100.0,
     ("hist-rmw", "sm83"): 88.0,
     ("word-div", "sm83"): 529.0,
