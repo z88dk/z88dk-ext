@@ -17,7 +17,9 @@
 ; Size: the same sixteen steps as a code_lib helper (ref_divc)
 ; behind a call. The sdcccall(1) size body is a separate shorter
 ; loop around the same helper, because the shared prologue plus
-; two jp instructions was larger than llvm-z80 -Oz.
+; two jp instructions was larger than llvm-z80 -Oz. The z80 size
+; body jumps with jr (both targets are in range); its ticks are
+; not the score, so the cheaper taken jr forms are right there.
 
 IF OPT_SPEED
 
@@ -140,7 +142,11 @@ ELSE
 wd_loop:
     ld a, b
     or c
+IF __CPU_Z80__
+    jr z, wd_store
+ELSE
     jp z, wd_store
+ENDIF
     ld a, (hl)
     inc hl
     push hl
@@ -161,7 +167,11 @@ wd_loop:
     pop bc
     pop hl
     dec bc
+IF __CPU_Z80__
+    jr wd_loop
+ELSE
     jp wd_loop
+ENDIF
 wd_store:
     pop hl
     ld (hl), e
