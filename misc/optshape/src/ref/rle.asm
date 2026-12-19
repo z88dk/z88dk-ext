@@ -33,7 +33,7 @@ rle_next:
     ENDIF
     ld a, (rle_hi)
     or a
-    IF __CPU_GBZ80__
+    IF __CPU_GBZ80__ + __CPU_Z80__
     jr z, rle_done
     ELSE
     jp z, rle_done
@@ -69,15 +69,13 @@ rle_gb_lit:
     inc de
     jr rle_next
 ELSE
-    ld a, (hl)
-    inc hl
-    push bc
-    ld b, a
+    ; Compare the escape byte in place, as the gbz80 arm does:
+    ; cp (hl) leaves HL on the literal, so neither the push bc
+    ; park nor a second load is needed on the literal path.
     ld a, (rle_esc)
-    cp b
-    ld a, b
-    pop bc
+    cp (hl)
     jp nz, rle_lit
+    inc hl
     ld a, (hl)
     inc hl
     ld c, a
@@ -96,6 +94,11 @@ rle_out:
     jp rle_next
     ENDIF
 rle_lit:
+IF __CPU_GBZ80__
+ELSE
+    ld a, (hl)
+    inc hl
+ENDIF
     ld (de), a
     inc de
     IF __CPU_GBZ80__

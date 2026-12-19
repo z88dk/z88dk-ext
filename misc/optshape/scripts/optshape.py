@@ -100,10 +100,12 @@ LOOP_COST = {
     ("isort", "z80"): 6639.0,
     ("isort", "8080"): 6702.0,
     ("isort", "8085"): 6581.0,
-    # rle inc hl / inc de, 16-bit count. Slope 123.27 / 126.27 / 121.55.
-    ("rle", "z80"): 123.0,
-    ("rle", "8080"): 126.0,
-    ("rle", "8085"): 121.0,
+    # rle inc hl / inc de, 16-bit count, escape compared in place
+    # with cp (hl). Slope 103.73 / 105.27 / 101.27 (was 123.27 /
+    # 126.27 / 121.55 with the push bc park on the literal path).
+    ("rle", "z80"): 103.0,
+    ("rle", "8080"): 105.0,
+    ("rle", "8085"): 101.0,
     # hist-rmw speed, inc (hl) at base+(byte & 15). Slope 98 / 96 / 97.
     ("hist-rmw", "z80"): 98.0,
     ("hist-rmw", "8080"): 96.0,
