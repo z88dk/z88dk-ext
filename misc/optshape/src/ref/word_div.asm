@@ -111,15 +111,15 @@ wd_loop:
     ld a, b
     or c
     jr z, wd_store
+    ; ref_divc preserves DE, so the source stays there. The
+    ; zero-extended byte is added through BC (B = 0) instead of
+    ; a stack slot plus add hl,de.
     ld a, (de)
     inc de
     push bc
     ld c, a
-    add a, l
-    ld l, a
-    ld a, h
-    adc a, 0
-    ld h, a
+    ld b, 0
+    add hl, bc
     ld a, c
     and 15
     inc a
@@ -147,9 +147,11 @@ IF __CPU_Z80__
 ELSE
     jp z, wd_store
 ENDIF
+    ; ref_divc preserves DE. ex de,hl around the call parks
+    ; the source there and brings it back, so the push hl /
+    ; pop hl pair is not needed.
     ld a, (hl)
     inc hl
-    push hl
     push bc
     ld c, a
     add a, e
@@ -165,7 +167,6 @@ ENDIF
     call ref_divc
     ex de, hl
     pop bc
-    pop hl
     dec bc
 IF __CPU_Z80__
     jr wd_loop
@@ -199,19 +200,20 @@ wd_sz_loop:
     ld a, c
     or b
     jr z, wd_sz_store
+    ; ref_divc preserves DE. Add the byte through BC so the
+    ; source pointer in DE is not spilled.
     ld a, (de)
-    push de
-    ld e, a
-    ld d, 0
-    and 15
+    inc de
     push bc
+    ld c, a
+    ld b, 0
+    add hl, bc
+    ld a, c
+    and 15
     inc a
     ld c, a
-    add hl, de
     call ref_divc
     pop bc
-    pop de
-    inc de
     dec bc
     jr wd_sz_loop
 wd_sz_store:
