@@ -119,7 +119,7 @@ read that port. `serial_out.c` crashed there. The clone is freed with
 | stride-store | `dst[k] = 0` for `k = 0, stride, ...` while `k < n`, stride `(src[0] & 7) + 1` | speed: counted stride-1 loop behind one runtime compare, general loop for any other stride. Size: the general loop alone. Bytes the stride skips stay the complement |
 | lib-memcpy | calls `memcpy` | size: three-byte tail jump `jp _memcpy` on every ABI (the entry shape already matches). sdcccall(1) speed: the same jump. Other z80 speed: `ldir`, n = 0 skipped. 8080/8085 speed: count halved so the shift carry is the odd byte, one leading byte, then one stack pair per trip |
 | crc32 | reflected CRC-32 of `n` bytes, init `0xFFFFFFFF`, polynomial `0xEDB88320`, no table | size: one step and an 8-trip counter, state in a register pair. Speed: those eight steps unrolled in the kernel |
-| frame-array | 16-byte local array, `loc[i] = i`, then `acc += loc[src[i] & 15]` and `loc[k]++`. acc is an unsigned int; the fold also includes `loc[15]` and `loc[0]` | speed on z80: the frame in IX, the runtime index added in HL. Size, and every other CPU: the same slots from SP. sm83 uses `ld hl,sp+d` |
+| frame-array | 16-byte local array, `loc[i] = i`, then `acc += loc[src[i] & 15]` and `loc[k]++`. acc is an unsigned int; the fold also includes `loc[15]` and `loc[0]` | one sequence for both goals on every CPU. On z80 it forms `loc[k]` from SP under EXX; elsewhere it walks the same slots from SP. sm83 uses `ld hl,sp+d` |
 
 Screen-copy prefills every destination byte with the complement of the
 source byte at that index. A dropped store fails for every value,
@@ -164,12 +164,12 @@ speed reference too. isort's size reference calls a shared key
 routine; its speed reference is the key table. huffman and rle each
 use a shorter size body; the speed body stays the faster sequence.
 switch-op and indirect each use one sequence for both goals, so
-that sequence is general. crc32 and frame-array each keep a shorter
-size body (an 8-trip bit loop, and an SP-relative frame walk) and a
-faster speed body inside the budget that size body sets. The crc32
-state stays in a register pair. The frame-array array stays in the
-frame: z80 speed addresses it from IX, and every other body walks it
-from SP.
+that sequence is general. crc32 keeps a shorter size body (an
+8-trip bit loop) and a faster speed body inside the budget that
+size body sets. frame-array uses one general sequence for both
+goals on every CPU. The crc32 state stays in a register pair. The
+frame-array array stays in the frame and every body walks it from
+SP: on z80 under EXX, and on sm83 with `ld hl,sp+d`.
 
 Byte-sum, isort, rle, hist-rmw and word-div are the compute tasks checked by slope
 remainder. Library and I/O tasks are exempt. Screen-copy is not in

@@ -99,8 +99,9 @@ IF __CPU_Z80__
 IF OPT_SPEED
     push hl
     pop ix
-    ld de, 0xFFFF
     ld hl, 0xFFFF
+    ld d, h
+    ld e, l
     ld a, b
     or c
     jp z, crc_store
@@ -139,8 +140,9 @@ crc_store:
 ELSE
     push hl
     pop ix
-    ld de, 0xFFFF
     ld hl, 0xFFFF
+    ld d, h
+    ld e, l
 crc_loop:
     ld a, b
     or c
@@ -183,7 +185,8 @@ IF __CPU_GBZ80__
     ; Count under the return path. CRC takes BC:DE, source stays HL.
     push bc
     ld bc, 0xFFFF
-    ld de, 0xFFFF
+    ld d, b
+    ld e, c
     push hl
     ld hl, sp+2
     ld a, (hl+)
@@ -245,7 +248,8 @@ ELSE
     ; 8080 and 8085. ex (sp),hl parks the source and exposes the count.
     push bc
     ld bc, 0xFFFF
-    ld de, 0xFFFF
+    ld d, b
+    ld e, c
 crc_loop:
     ex (sp), hl
     ld a, h

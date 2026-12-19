@@ -6,20 +6,22 @@
 ; 16-bit unsigned sum. The checksum reads acc low, acc high, loc[15]
 ; and loc[0].
 ;
-; After the prologue the stack is dst, then the return. This body
-; pushes the source, the count, and eight words of frame:
+; After the prologue the stack is dst, then the return. The legacy
+; body below pushes the source and the count, then drops SP by 16
+; for the frame:
 ;   sp+0  loc[0]
 ;   sp+15 loc[15]
 ;   sp+16 n
 ;   sp+18 src
 ;   sp+20 dst
-; Speed on z80 keeps that frame in IX and copies IX to HL to add the
-; runtime index (IX displacement is a constant). z80 size keeps the
-; source, the count and the sum in the primary registers and uses EXX
-; only to form loc[k], so the array stays at SP and nothing is pushed
-; in the byte loop. Every other body walks the same slots from SP.
-; sm83 uses ld hl,sp+d, which reaches the whole 16-byte array. 8080
-; and 8085 have no index registers.
+; On z80 both goals keep the source, the count and the sum in the
+; primary registers and use EXX only to form loc[k] from SP, so
+; nothing is pushed in the byte loop. An IX form (the frame in IX,
+; the runtime index added in HL) measured 44122 T on z80 smallc
+; against this body's 31671 T, so it is not the speed body. Every
+; other CPU walks the same slots from SP. sm83 uses ld hl,sp+d,
+; which reaches the whole 16-byte array. 8080 and 8085 have no
+; index registers.
 
 MACRO frame_load_ptr
 IF __CPU_GBZ80__ | __CPU_8085__
@@ -90,24 +92,19 @@ ENDIF
 ENDIF
 ENDM
 
-; The speed bodies, and every non-z80 size body, allocate with eight
-; pushes and drop 20 bytes at the store. One expansion per image.
+; Every non-z80 body, for both goals, pushes the source and the
+; count, drops SP by 16 for the frame, and drops 20 bytes at the
+; store. One expansion per image.
 MACRO frame_legacy
     push hl
     push bc
-    push de
-    push de
-    push de
-    push de
-    push de
-    push de
-    push de
-    push de
 IF __CPU_GBZ80__
+    add sp, -16
     ld hl, sp+0
 ELSE
-    ld hl, 0
+    ld hl, -16
     add hl, sp
+    ld sp, hl
 ENDIF
     xor a
     ld b, 16
@@ -127,50 +124,8 @@ ELSE
 ENDIF
 ENDIF
 
-IF OPT_SPEED
-IF __CPU_Z80__
-    ld ix, 0
-    add ix, sp
-    ld c, (ix+16)
-    ld b, (ix+17)
-    ld l, (ix+18)
-    ld h, (ix+19)
-    ld de, 0
-    ld a, b
-    or c
-    jp z, fa_store
-fa_loop:
-    ld a, (hl)
-    inc hl
-    and 15
-    push hl
-    push bc
-    ld c, a
-    ld b, 0
-    push ix
-    pop hl
-    add hl, bc
-    ld a, (hl)
-    inc (hl)
-    add a, e
-    ld e, a
-    ld a, d
-    adc a, 0
-    ld d, a
-    pop bc
-    pop hl
-    dec bc
-    ld a, b
-    or c
-    jp nz, fa_loop
-ELSE
     frame_load_ptr
     frame_sp_loop
-ENDIF
-ELSE
-    frame_load_ptr
-    frame_sp_loop
-ENDIF
 
 fa_store:
 IF __CPU_GBZ80__
@@ -211,9 +166,6 @@ ENDM
 
     INCLUDE "prologue.inc"
 
-IF OPT_SPEED
-    frame_legacy
-ELSE
 IF __CPU_Z80__
     ; n stays in BC. The fill uses A, so the count is not reloaded.
     push hl
@@ -273,7 +225,6 @@ fa_zstore:
     ld (hl), c
 ELSE
     frame_legacy
-ENDIF
 ENDIF
 
     INCLUDE "epilogue.inc"
