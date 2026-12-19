@@ -24,6 +24,76 @@
 
     INCLUDE "prologue.inc"
 
+IF __CPU_GBZ80__
+    pop de
+    ; (hl+) is 8, ld (de),a is 8, inc de is 8. Eight of those
+    ; share one dec/jr: (8*24 + 16) / 8 = 26 per byte. One group
+    ; body serves full 256-byte pages (32 groups each) and the
+    ; low-byte groups (n>>3). The page count and the low byte
+    ; ride on the stack (push bc); the low phase parks an 0xFF
+    ; marker in B there instead, popped at the phase exit. DE
+    ; is the destination pointer here, so D is not free for the
+    ; count. The low 3 bits peel one byte at a time. Size keeps
+    ; one byte per trip on the scored page. n = 0 copies nothing.
+IF OPT_SPEED
+    ld a, b
+    or c
+    jr z, sc_gb_done
+    ld a, b
+    or a
+    jr z, sc_gb_lowsetup
+    dec b
+    push bc
+    ld b, 32
+sc_gb_body:
+    REPT 8
+        ld a, (hl+)
+        ld (de), a
+        inc de
+    ENDR
+    dec b
+    jr nz, sc_gb_body
+    pop bc
+    inc b
+    jr z, sc_gb_peel0
+    dec b
+    jr z, sc_gb_lowsetup
+    dec b
+    push bc
+    ld b, 32
+    jr sc_gb_body
+sc_gb_lowsetup:
+    ld b, 0xFF
+    push bc
+    ld b, c
+    srl b
+    srl b
+    srl b
+    jr z, sc_gb_peel0_pop
+    jr sc_gb_body
+sc_gb_peel0_pop:
+    pop bc
+sc_gb_peel0:
+    ld a, c
+    and 7
+    ld b, a
+    jr z, sc_gb_done
+sc_gb_pb:
+    ld a, (hl+)
+    ld (de), a
+    inc de
+    dec b
+    jr nz, sc_gb_pb
+sc_gb_done:
+ELSE
+    ld b, c
+sc_gb_sz:
+    ld a, (hl+)
+    ld (de), a
+    inc de
+    djnz sc_gb_sz
+ENDIF
+ELSE
     pop de
 IF __CPU_Z80
     ld a, b
@@ -155,6 +225,7 @@ sc_size:
     inc e
     dec b
     jp nz, sc_size
+ENDIF
 ENDIF
 ENDIF
 

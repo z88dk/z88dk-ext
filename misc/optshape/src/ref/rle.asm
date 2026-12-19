@@ -26,10 +26,18 @@
 rle_next:
     ld a, b
     or a
+    IF __CPU_GBZ80__
+    jr nz, rle_dec
+    ELSE
     jp nz, rle_dec
+    ENDIF
     ld a, (rle_hi)
     or a
+    IF __CPU_GBZ80__
+    jr z, rle_done
+    ELSE
     jp z, rle_done
+    ENDIF
     dec a
     ld (rle_hi), a
     ld b, 0
@@ -37,7 +45,30 @@ rle_dec:
     dec b
     ld a, c
     or a
+    IF __CPU_GBZ80__
+    jr nz, rle_out
+    ELSE
     jp nz, rle_out
+    ENDIF
+IF __CPU_GBZ80__
+    ; Compare the escape byte in place: cp (hl) leaves HL on the
+    ; literal, so neither the push bc / pop bc park nor a second
+    ; load is needed on the literal path.
+    ld a, (rle_esc)
+    cp (hl)
+    jr nz, rle_gb_lit
+    inc hl
+    ld a, (hl+)
+    ld c, a
+    ld a, (hl+)
+    ld (rle_buf), a
+    jr rle_out
+rle_gb_lit:
+    ld a, (hl+)
+    ld (de), a
+    inc de
+    jr rle_next
+ELSE
     ld a, (hl)
     inc hl
     push bc
@@ -53,16 +84,25 @@ rle_dec:
     ld a, (hl)
     inc hl
     ld (rle_buf), a
+ENDIF
 rle_out:
     dec c
     ld a, (rle_buf)
     ld (de), a
     inc de
+    IF __CPU_GBZ80__
+    jr rle_next
+    ELSE
     jp rle_next
+    ENDIF
 rle_lit:
     ld (de), a
     inc de
+    IF __CPU_GBZ80__
+    jr rle_next
+    ELSE
     jp rle_next
+    ENDIF
 
 rle_done:
     INCLUDE "epilogue.inc"

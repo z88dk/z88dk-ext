@@ -26,7 +26,7 @@ COLOURS = {
     "uc80": "#0a7ea4",
 }
 ORDER = ("sccz80", "80cc", "zsdcc", "sdcc", "llvm-z80", "uc80")
-CPUS = ("z80", "8080", "8085")
+CPUS = ("z80", "8080", "8085", "sm83")
 PANELS = (("speed", "speed preset"), ("minsize", "minsize preset"))
 
 
@@ -135,15 +135,20 @@ def render(report: Path, dest: Path) -> None:
     tasks, table = cells(report.read_text())
     if not tasks:
         raise SystemExit(f"{report} has no scored cells")
-    width, height = 1860, 1180
-    pitch_x, pitch_y = 600, 500
-    origin_x, origin_y = 310, 250
+    # Four CPUs on a 600-pixel pitch. The last centre is origin_x + 3*pitch,
+    # and a spoke label needs about 110 pixels past the ring.
+    width, height = 2460, 1240
+    pitch_x, pitch_y = 600, 520
+    # Centres sit below the caption and the legend so spoke labels do not
+    # cross either line.
+    origin_x, origin_y = 310, 340
     radius = 150
+    title_x = width // 2
     parts = open_svg(width, height)
     parts.extend([
-        '<text x="930" y="32" text-anchor="middle" font-size="21" font-weight="bold" fill="#1c1c1c">optshape: compiler lowering score, percent of the hand-lowered optimum</text>',
-        '<text x="930" y="54" text-anchor="middle" font-size="12" fill="#555">100 = matched the reviewed hand-lowered reference for that task and CPU. Outer edge = 100%. Rings at 25, 50, 75, 100%.</text>',
-        '<text x="930" y="74" text-anchor="middle" font-size="11" fill="#666">Speed row = speed preset. Size row = minsize preset. zsdcc, sdcc, llvm-z80 and uc80 have no 8080 or 8085 target.</text>',
+        f'<text x="{title_x}" y="32" text-anchor="middle" font-size="21" font-weight="bold" fill="#1c1c1c">optshape: compiler lowering score, percent of the hand-lowered optimum</text>',
+        f'<text x="{title_x}" y="54" text-anchor="middle" font-size="12" fill="#555">100 = matched the reviewed hand-lowered reference for that task and CPU. Outer edge = 100%. Rings at 25, 50, 75, 100%.</text>',
+        f'<text x="{title_x}" y="74" text-anchor="middle" font-size="11" fill="#666">Speed row = speed preset. Size row = minsize preset. A compiler with no target for a CPU is absent from that web. sdcc, llvm-z80 and uc80 are z80 only. zsdcc is z80 and sm83.</text>',
     ])
     legend(parts, table, 180, 88)
     for row, (preset, title) in enumerate(PANELS):

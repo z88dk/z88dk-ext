@@ -9,7 +9,10 @@
 ; source pointer across the divide) and touch no step counter,
 ; so the loop needs no call and only the count push/pop the
 ; divisor in C forces. The kernel stays inside the speed budget
-; the size reference sets.
+; the size reference sets. On gbz80 the source pointer lives in
+; DE and the accumulator in HL for the whole loop, so no
+; ex de,hl swap trick is needed around the steps; the steps
+; preserve DE there too. The size body uses the same layout.
 ;
 ; Size: the same sixteen steps as a code_lib helper (ref_divc)
 ; behind a call. The sdcccall(1) size body is a separate shorter
@@ -20,6 +23,44 @@ IF OPT_SPEED
 
     INCLUDE "prologue.inc"
 
+IF __CPU_GBZ80__
+    ld d, h
+    ld e, l
+    ld hl, 1
+    ld a, b
+    or c
+    jp z, wd_store
+wd_loop:
+    ld a, (de)
+    inc de
+    push bc
+    ld c, a
+    add a, l
+    ld l, a
+    ld a, h
+    adc a, 0
+    ld h, a
+    ld a, c
+    and 15
+    inc a
+    ld c, a
+    xor a
+    INCLUDE "divc_steps.inc"
+    pop bc
+    dec bc
+    ld a, b
+    or c
+    jp nz, wd_loop
+wd_store:
+    pop de
+    ld a, l
+    ld (de), a
+    inc de
+    ld a, h
+    ld (de), a
+
+    INCLUDE "epilogue.inc"
+ELSE
     ld de, 1
 wd_loop:
     ld a, b
@@ -52,6 +93,7 @@ wd_store:
     ld (hl), d
 
     INCLUDE "epilogue.inc"
+ENDIF
 
 ELSE
 
@@ -59,6 +101,41 @@ IF !ABI_SDCC1
 
     INCLUDE "prologue.inc"
 
+IF __CPU_GBZ80__
+    ld d, h
+    ld e, l
+    ld hl, 1
+wd_loop:
+    ld a, b
+    or c
+    jr z, wd_store
+    ld a, (de)
+    inc de
+    push bc
+    ld c, a
+    add a, l
+    ld l, a
+    ld a, h
+    adc a, 0
+    ld h, a
+    ld a, c
+    and 15
+    inc a
+    ld c, a
+    call ref_divc
+    pop bc
+    dec bc
+    jr wd_loop
+wd_store:
+    pop de
+    ld a, l
+    ld (de), a
+    inc de
+    ld a, h
+    ld (de), a
+
+    INCLUDE "epilogue.inc"
+ELSE
     ld de, 1
 wd_loop:
     ld a, b
@@ -92,6 +169,7 @@ wd_store:
     ld (hl), d
 
     INCLUDE "epilogue.inc"
+ENDIF
 
 ELSE
 
@@ -150,7 +228,11 @@ ref_divc_bit:
     add hl, hl
     rla
     cp c
+IF __CPU_GBZ80__
+    jr c, ref_divc_keep
+ELSE
     jp c, ref_divc_keep
+ENDIF
     sub c
     inc l
 ref_divc_keep:
@@ -158,6 +240,10 @@ IF __CPU_Z80
     djnz ref_divc_bit
 ELSE
     dec b
+IF __CPU_GBZ80__
+    jr nz, ref_divc_bit
+ELSE
     jp nz, ref_divc_bit
+ENDIF
 ENDIF
     ret

@@ -18,6 +18,15 @@
 ; pair per trip. The caller's SP is saved with ld (nn), sp and
 ; restored. Any n, any alignment. A straight line of pairs is
 ; not this reference.
+;
+; Speed, gbz80: the size body is the three-byte tail jump, so the
+; speed kernel budget is 67 bytes and a second copy of the four-byte
+; group does not fit. The count is shifted down by two. Each trip
+; copies four bytes. dec c / dec b is the trip count, because
+; dec bc does not set flags; a zero low byte skips the inc b so a
+; multiple of 1024 does not gain an extra page. The two leftover
+; bits are copied after the groups. n = 0 copies nothing. Any
+; alignment. The remainder rides in AF across the group loop.
 
 IF OPT_SPEED | ABI_SDCC1
 
@@ -31,6 +40,51 @@ ELSE
 
     INCLUDE "prologue.inc"
 
+IF __CPU_GBZ80__
+    pop de
+    ld a, c
+    and 3
+    push af
+    srl b
+    rr c
+    srl b
+    rr c
+    ld a, b
+    or c
+    jr z, mc_gb_peel
+    ld a, c
+    or a
+    jr z, mc_gb_quad
+    inc b
+mc_gb_quad:
+    ld a, (hl+)
+    ld (de), a
+    inc de
+    ld a, (hl+)
+    ld (de), a
+    inc de
+    ld a, (hl+)
+    ld (de), a
+    inc de
+    ld a, (hl+)
+    ld (de), a
+    inc de
+    dec c
+    jr nz, mc_gb_quad
+    dec b
+    jr nz, mc_gb_quad
+mc_gb_peel:
+    pop af
+    jr z, mc_gb_done
+    ld b, a
+mc_gb_pb:
+    ld a, (hl+)
+    ld (de), a
+    inc de
+    dec b
+    jr nz, mc_gb_pb
+mc_gb_done:
+ELSE
     pop de
 IF __CPU_Z80
     ld a, b
@@ -84,6 +138,7 @@ ENDIF
     ld hl, (mc_spsave)
     ld sp, hl
 mc_speed_done:
+ENDIF
 ENDIF
 
     INCLUDE "epilogue.inc"

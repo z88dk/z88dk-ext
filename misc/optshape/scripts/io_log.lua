@@ -13,3 +13,14 @@ function io_out(port, value, cycles)
     out:flush()
     return -1
 end
+
+-- sm83 has no OUT. ldh (0xD0),a and ld (0xFFD0),a both store at
+-- 0xFF00+0xD0. Log that address and return -1 so the write still
+-- lands. Every other store stays quiet, including image load.
+function memory_write(addr, value, kind, cycles)
+    if addr == 0xFFD0 then
+        out:write(string.format("%d %d\n", addr, value))
+        out:flush()
+    end
+    return -1
+end

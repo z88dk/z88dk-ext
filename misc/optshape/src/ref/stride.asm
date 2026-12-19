@@ -30,14 +30,22 @@
     ld c, a
 IF OPT_SPEED
     dec a
+IF __CPU_GBZ80__
+    jr z, st_fast
+ELSE
     jp z, st_fast
+ENDIF
 ENDIF
 st_loop:
     ld a, e
     sub l
     ld a, d
     sbc a, h
+IF __CPU_GBZ80__
+    jr nc, st_done
+ELSE
     jp nc, st_done
+ENDIF
     xor a
     ld (de), a
     ld a, e
@@ -46,12 +54,27 @@ st_loop:
     ld a, d
     adc a, 0
     ld d, a
+IF __CPU_GBZ80__
+    jr st_loop
+ELSE
     jp st_loop
+ENDIF
 st_done:
 IF OPT_SPEED
+IF __CPU_GBZ80__
+    jr st_after_fast
+ELSE
     jp st_after_fast
+ENDIF
 st_fast:
+IF __CPU_GBZ80__
+    push hl
+    ld h, d
+    ld l, e
+    pop de
+ELSE
     ex de, hl
+ENDIF
     ld a, e
     sub l
     ld c, a
@@ -60,7 +83,11 @@ st_fast:
     ld b, a
     ld a, b
     or c
+IF __CPU_GBZ80__
+    jr z, st_after_fast
+ELSE
     jp z, st_after_fast
+ENDIF
 st_fast_loop:
     xor a
     ld (hl), a
@@ -68,7 +95,11 @@ st_fast_loop:
     dec bc
     ld a, b
     or c
+IF __CPU_GBZ80__
+    jr nz, st_fast_loop
+ELSE
     jp nz, st_fast_loop
+ENDIF
 st_after_fast:
 ENDIF
 

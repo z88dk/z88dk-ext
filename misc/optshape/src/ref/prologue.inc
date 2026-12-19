@@ -16,6 +16,25 @@
     PUBLIC _kernel
 
 IF ABI_SMALLC
+IF __CPU_GBZ80__
+_kernel:
+    ; ld hl,sp+n is native. ex de,hl would be a 4-byte one-way move.
+    ld hl, sp+2
+    ld c, (hl)
+    inc hl
+    ld b, (hl)
+    inc hl
+    ld e, (hl)
+    inc hl
+    ld d, (hl)
+    inc hl
+    ld a, (hl+)
+    ld h, (hl)
+    ld l, a
+    push hl
+    ld h, d
+    ld l, e
+ELSE
 IF __CPU_8085__
 _kernel:
     ld de, sp+2
@@ -48,8 +67,27 @@ _kernel:
     ex de, hl
 ENDIF
 ENDIF
+ENDIF
 
 IF ABI_ZSDCC
+IF __CPU_GBZ80__
+_kernel:
+    ld hl, sp+2
+    ld e, (hl)
+    inc hl
+    ld d, (hl)
+    inc hl
+    ld a, (hl+)
+    push de
+    ld d, (hl)
+    ld e, a
+    inc hl
+    ld c, (hl)
+    inc hl
+    ld b, (hl)
+    ld h, d
+    ld l, e
+ELSE
 _kernel:
     ld hl, 2
     add hl, sp
@@ -67,6 +105,7 @@ _kernel:
     inc hl
     ld b, (hl)
     ex de, hl
+ENDIF
 ENDIF
 
 IF ABI_SDCC1

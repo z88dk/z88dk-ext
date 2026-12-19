@@ -27,6 +27,117 @@
 ; The caller's SP is saved and restored. A two-pair body does not fit
 ; the 80-byte budget. A 128-long pair chain is rejected.
 
+IF __CPU_GBZ80__
+    ; No OUT. ldh (0xD0),a is 12 T and writes 0xFFD0, which the log
+    ; records. The argument block stays put: the caller cleans it.
+    SECTION code_compiler
+    PUBLIC _kernel
+
+IF ABI_SMALLC
+_kernel:
+    ld hl, sp+2
+    ld c, (hl)
+    inc hl
+    ld b, (hl)
+    ld hl, sp+4
+    ld a, (hl+)
+    ld h, (hl)
+    ld l, a
+IF OPT_SPEED
+    jp se_gb_speed
+ELSE
+    ld b, c
+se_gb_sz:
+    ld a, (hl+)
+    ldh (0xD0), a
+    djnz se_gb_sz
+    ret
+ENDIF
+ENDIF
+
+IF ABI_ZSDCC
+_kernel:
+    ld hl, sp+6
+    ld c, (hl)
+    inc hl
+    ld b, (hl)
+    ld hl, sp+4
+    ld a, (hl+)
+    ld h, (hl)
+    ld l, a
+IF OPT_SPEED
+    jp se_gb_speed
+ELSE
+    ld b, c
+se_gb_zsz:
+    ld a, (hl+)
+    ldh (0xD0), a
+    djnz se_gb_zsz
+    ret
+ENDIF
+ENDIF
+
+IF OPT_SPEED
+se_gb_speed:
+    ; Four bytes share one dec/jr: (4*20 + 16) / 4 = 24 cycles
+    ; per byte, against 28 for the pair loop. Pages of 64 quads
+    ; cover a non-zero high byte; the low remainder is quads
+    ; (n>>2) plus a peel of n&3. ld a,(hl+) is 8 and
+    ; ldh (0xD0),a is 12.
+    ld a, b
+    or c
+    jr z, se_gb_ret
+    ld d, b
+    inc d
+    dec d
+    jr z, se_gb_low
+se_gb_page:
+    ld b, 64
+se_gb_pq:
+    ld a, (hl+)
+    ldh (0xD0), a
+    ld a, (hl+)
+    ldh (0xD0), a
+    ld a, (hl+)
+    ldh (0xD0), a
+    ld a, (hl+)
+    ldh (0xD0), a
+    dec b
+    jr nz, se_gb_pq
+    dec d
+    jr nz, se_gb_page
+se_gb_low:
+    ld b, c
+    srl b
+    srl b
+    jr z, se_gb_peel0
+se_gb_lq:
+    ld a, (hl+)
+    ldh (0xD0), a
+    ld a, (hl+)
+    ldh (0xD0), a
+    ld a, (hl+)
+    ldh (0xD0), a
+    ld a, (hl+)
+    ldh (0xD0), a
+    dec b
+    jr nz, se_gb_lq
+se_gb_peel0:
+    ld a, c
+    and 3
+    ld b, a
+    jr z, se_gb_ret
+se_gb_pb:
+    ld a, (hl+)
+    ldh (0xD0), a
+    dec b
+    jr nz, se_gb_pb
+se_gb_ret:
+    ret
+ENDIF
+
+ELSE
+
     SECTION code_compiler
     PUBLIC _kernel
 
@@ -237,4 +348,6 @@ ELSE
 se_spsave:
     defw 0
 ENDIF
+ENDIF
+
 ENDIF

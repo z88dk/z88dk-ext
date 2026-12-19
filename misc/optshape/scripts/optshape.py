@@ -42,7 +42,7 @@ GOAL_OF = {
     "speed": "speed",
     "aggressive": "speed",
 }
-CPUS = ("z80", "8080", "8085")
+CPUS = ("z80", "8080", "8085", "sm83")
 BASE_TASKS = (
     # name, c file, asm define, speed ref, size ref
     ("byte-sum", "byte_sum.c", "TASK_BYTE_SUM", "byte_sum.asm", "byte_sum.asm"),
@@ -113,6 +113,15 @@ LOOP_COST = {
     ("word-div", "z80"): 628.0,
     ("word-div", "8080"): 600.0,
     ("word-div", "8085"): 583.0,
+    # sm83 costs are the measured (ticks(247)-ticks(225))/22 slope,
+    # rounded down so ticks(247) - cost*247 stays in [0, 0.05*ticks).
+    # byte-sum 19.636 -> 19 (remainder 15). isort 7552.545 -> 7552.
+    # rle 100.364 -> 100. hist-rmw 88 exactly. word-div 529.091 -> 529.
+    ("byte-sum", "sm83"): 19.0,
+    ("isort", "sm83"): 7552.0,
+    ("rle", "sm83"): 100.0,
+    ("hist-rmw", "sm83"): 88.0,
+    ("word-div", "sm83"): 529.0,
 }
 # Compute tasks whose speed reference must keep entry/exit under 5 percent
 # of the published ticks, measured as ticks(247) - LOOP_COST * 247.
@@ -763,11 +772,34 @@ def z88dk_root() -> Path | None:
     return Path(zcc).resolve().parents[1]
 
 
+def asm_cpu(cpu: str) -> str:
+    """Roster name sm83 is the gbz80 tool CPU. +sm83 and -msm83 do not exist."""
+    return "gbz80" if cpu == "sm83" else cpu
+
+
+def math_cpu(cpu: str) -> str:
+    """math32 ships as math32_gbz80, not math32_sm83."""
+    return "gbz80" if cpu == "sm83" else cpu
+
+
+def cpus_for(abi: str) -> tuple[str, ...]:
+    if abi == "smallc":
+        return CPUS
+    # zsdcc's +gb path is z88dk-zsdcc -msm83. sdcccall(1) is not built
+    # on sm83: upstream sdcc rejects -msm83, and llvm-z80's sm83
+    # backend uses a different calling convention (BC=src, DE=dst),
+    # so no sdcccall(1) reference exists for it there.
+    if abi == "zsdcc":
+        return ("z80", "sm83")
+    return ("z80",)
+
+
 def math32_lib(cpu: str) -> Path | None:
     root = z88dk_root()
     if root is None:
         return None
-    name = "math32" if cpu == "z80" else f"math32_{cpu}"
+    product = math_cpu(cpu)
+    name = "math32" if product == "z80" else f"math32_{product}"
     return root / "lib" / "clibs" / f"{name}.lib"
 
 
@@ -781,7 +813,7 @@ def has_math32(cpu: str) -> bool:
     root = z88dk_root()
     if root is None:
         return False
-    listed = root / "libsrc" / "math" / "float" / "math32" / f"newlibfiles_{cpu}.lst"
+    listed = root / "libsrc" / "math" / "float" / "math32" / f"newlibfiles_{math_cpu(cpu)}.lst"
     if listed.is_file():
         return True
     lib = math32_lib(cpu)
@@ -792,7 +824,8 @@ def math32_link_args(cpu: str) -> list[str]:
     root = z88dk_root()
     if root is None:
         raise RuntimeError("zcc is not on PATH, so math32 cannot be linked")
-    name = "math32" if cpu == "z80" else f"math32_{cpu}"
+    product = math_cpu(cpu)
+    name = "math32" if product == "z80" else f"math32_{product}"
     lib = root / "lib" / "clibs" / f"{name}.lib"
     if not lib.is_file():
         raise RuntimeError(f"math32 product exists but {lib} does not")
@@ -867,13 +900,29 @@ def abi_of(compiler: str) -> str:
     raise SystemExit(compiler)
 
 
+# sm83 rows in compilers.toml are copied from the sister suite. Only
+# these three are invoked: zcc +gb -compiler=sccz80|80cc, and zcc +gb
+# -compiler=sdcc which is zsdcc -msm83. sdcc, llvm-z80 and gb-llvm have
+# sm83 rows that this runner does not use. Upstream sdcc rejects
+# -msm83. llvm-z80's clang accepts --target=sm83 but emits a non-
+# sdcccall(1) convention (BC=src, DE=dst), so its cells would need a
+# reference ABI of their own. gb-llvm is not a measured compiler.
+SM83_MEASURED = ("sccz80", "80cc", "zsdcc")
+
+
 def flags_for(table: dict, compiler: str, cpu: str, preset: str) -> list[str] | None:
-    if compiler in ("zsdcc", "sdcc", "sdcc-4.6.0", "llvm-z80", "uc80") and cpu != "z80":
+    if cpu == "sm83":
+        if compiler not in SM83_MEASURED:
+            return None
+        key = f"sm83.{preset}"
+    else:
+        if compiler in ("zsdcc", "sdcc", "sdcc-4.6.0", "llvm-z80", "uc80") and cpu != "z80":
+            return None
+        key = f"z80.{preset}"
+    if compiler not in table or key not in table[compiler]:
         return None
-    if compiler not in table or f"z80.{preset}" not in table[compiler]:
-        return None
-    flags = list(table[compiler][f"z80.{preset}"])
-    if compiler == "80cc" and cpu in ("8080", "8085"):
+    flags = list(table[compiler][key])
+    if compiler == "80cc" and cpu in ("8080", "8085", "sm83"):
         flags = [flag for flag in flags if flag != "-fframe-pointer"]
     return flags
 
@@ -1244,7 +1293,7 @@ def link_image(name: str, cpu: str, abi: str, task_def: str, units: list[Path], 
     image_bin = work / "image.bin"
     argv = [
         "z88dk-z80asm",
-        f"-m{cpu}",
+        f"-m{asm_cpu(cpu)}",
         "-b",
         "-m",
         "-s",
@@ -1257,6 +1306,14 @@ def link_image(name: str, cpu: str, abi: str, task_def: str, units: list[Path], 
         argv.append(f"-D{key}={value}")
     if math32:
         argv.extend(math32_link_args(cpu))
+    if cpu == "sm83":
+        # sub hl,bc in compiler output is a call to __z80asm__sub_hl_bc.
+        # ex (sp),hl is open-coded instead: that helper is not in the lib.
+        root = z88dk_root()
+        if root is not None:
+            lib = root / "lib" / "z88dk-z80asm.lib"
+            if lib.is_file():
+                argv.append(f"-l{lib}")
     argv.extend(str(unit) for unit in units)
     proc = run(argv, cwd=work)
     if proc.returncode != 0:
@@ -1272,14 +1329,25 @@ def link_image(name: str, cpu: str, abi: str, task_def: str, units: list[Path], 
 
 
 def compile_zcc(compiler: str, cpu: str, flags: list[str], src: Path, obj: Path, math32: bool = False) -> None:
-    argv = ["zcc", "+z80"]
-    if compiler in ("sccz80", "80cc"):
-        argv.extend(["-clib=classic", f"-compiler={compiler}"])
-    elif compiler == "zsdcc":
-        argv.extend(["-compiler=sdcc"])
+    if cpu == "sm83":
+        # +gb is the config. There is no classic clib and no -msm83.
+        argv = ["zcc", "+gb"]
+        if compiler in ("sccz80", "80cc"):
+            argv.append(f"-compiler={compiler}")
+        elif compiler == "zsdcc":
+            argv.append("-compiler=sdcc")
+        else:
+            raise SystemExit(compiler)
+        argv.extend(flags)
     else:
-        raise SystemExit(compiler)
-    argv.extend([f"-m{cpu}", *flags])
+        argv = ["zcc", "+z80"]
+        if compiler in ("sccz80", "80cc"):
+            argv.extend(["-clib=classic", f"-compiler={compiler}"])
+        elif compiler == "zsdcc":
+            argv.extend(["-compiler=sdcc"])
+        else:
+            raise SystemExit(compiler)
+        argv.extend([f"-m{cpu}", *flags])
     # compilers.toml is not retuned. Float tasks ask zcc for math32 here.
     if math32:
         argv.append("--math32")
@@ -1316,7 +1384,7 @@ def compile_sdcc(sdcc: str, flags: list[str], src: Path, asm_out: Path) -> None:
 def ticks(cpu: str, image: Path, map_path: Path, end: str, ram: Path | None, log_path: Path | None) -> tuple[int | None, str]:
     argv = [
         "z88dk-ticks",
-        f"-m{cpu}",
+        f"-m{asm_cpu(cpu)}",
         "-x",
         str(map_path),
         "-pc",
@@ -1607,7 +1675,7 @@ def main() -> int:
     for task_name, _c_name, task_def, speed_asm, size_asm in TASKS:
         abis = ("smallc", "zsdcc", "sdcc1")
         for abi in abis:
-            cpus = CPUS if abi == "smallc" else ("z80",)
+            cpus = cpus_for(abi)
             for cpu in cpus:
                 if task_name in FLOAT_NAMES and not has_math32(cpu):
                     continue
@@ -1663,7 +1731,7 @@ def main() -> int:
     print("reference sweep", flush=True)
     for task_name, _c_name, task_def, speed_asm, _size_asm in TASKS:
         for abi in ("smallc", "zsdcc", "sdcc1"):
-            cpus = CPUS if abi == "smallc" else ("z80",)
+            cpus = cpus_for(abi)
             for cpu in cpus:
                 if task_name in FLOAT_NAMES and not has_math32(cpu):
                     continue
@@ -1726,7 +1794,7 @@ def main() -> int:
         if exe is None:
             reason = "absent: compiler toolchain not installed here"
             if compiler == "gb-llvm":
-                reason = "absent: gb-llvm is an SM83 compiler; this slice has no SM83 row"
+                reason = "absent: gb-llvm is not installed and is not one of the measured compilers"
             rows.append({
                 "compiler": compiler,
                 "cpu": "-",
@@ -1739,12 +1807,20 @@ def main() -> int:
             for preset in PRESETS:
                 flags = flags_for(table, compiler, cpu, preset)
                 if flags is None:
+                    if cpu == "sm83" and compiler == "sdcc":
+                        note = "absent: this sdcc is z80-only and rejects -msm83"
+                    elif cpu == "sm83" and compiler == "llvm-z80":
+                        note = "absent: llvm-z80 sm83 uses a non-sdcccall(1) convention; no reference ABI for it"
+                    elif cpu == "sm83" and compiler == "uc80":
+                        note = "absent: uc80 is not installed and has no sm83 preset"
+                    else:
+                        note = "absent: compiler does not target this CPU"
                     rows.append({
                         "compiler": compiler,
                         "cpu": cpu,
                         "preset": preset,
                         "task": "-",
-                        "note": "absent: compiler does not target this CPU",
+                        "note": note,
                     })
                     continue
                 goal = GOAL_OF[preset]
@@ -1833,8 +1909,8 @@ def main() -> int:
             "sccz80", None, "z80", flags, "byte-sum", "byte_sum_broken.c",
             "TASK_BYTE_SUM", "smallc",
         )
-        # build_compiler names the task byte-sum for the host expect, which
-        # is what we want: the broken kernel is scored as byte-sum.
+        # build_compiler names the task byte-sum for the host expect, so
+        # the broken kernel is scored as byte-sum.
         for seed in SEEDS:
             run_s = built["runs"][seed]
             if run_s["ok"]:
@@ -1978,7 +2054,7 @@ def write_report(versions, git_head, ref_rows, rows, indexes, float_indexes, bro
     a(
         "The base slice is "
         + ", ".join(name for name, *_rest in BASE_TASKS)
-        + " on z80, 8080 and 8085. fadd and fdiv are scored beside that index where a math32 product exists. This is not the full CPU catalogue."
+        + " on z80, 8080, 8085 and sm83. fadd and fdiv are scored beside that index where a math32 product exists. sm83 is the gbz80 tool target (`zcc +gb`, `z80asm -mgbz80`, `ticks -mgbz80`); `+sm83` and `-msm83` are not tool spellings. This is not the full CPU catalogue."
     )
     a("")
     a("## Command")
@@ -2035,7 +2111,7 @@ def write_report(versions, git_head, ref_rows, rows, indexes, float_indexes, bro
     a("")
     a("## Compiler cells")
     a("")
-    a("Presets come from `compilers.toml` (the z80-bench table). `minsize` and `size` score against the size reference. `speed` and `aggressive` score against the speed reference. 8080 and 8085 drop `-fframe-pointer`. zsdcc and uc80 use the zsdcc stack ABI. Upstream sdcc and llvm-z80 use sdcccall(1). sccz80 and 80cc use the smallc ABI. llvm-z80 and uc80 are z80 only; their 8080 and 8085 rows are absent.")
+    a("Presets come from `compilers.toml` (the z80-bench table). `minsize` and `size` score against the size reference. `speed` and `aggressive` score against the speed reference. 8080, 8085 and sm83 drop `-fframe-pointer`. zsdcc and uc80 use the zsdcc stack ABI. Upstream sdcc and llvm-z80 use sdcccall(1). sccz80 and 80cc use the smallc ABI. sccz80 and 80cc are built for every CPU. zsdcc is built for z80 and sm83. Upstream sdcc, llvm-z80 and uc80 are z80 only; their 8080, 8085 and sm83 rows are absent. gb-llvm is not a measured compiler.")
     a("")
     a("| Compiler | CPU | Preset | Flags | Task | Checksum | Ref ticks | Ticks | Ref bytes | Kernel bytes | Image bytes | Score | Note |")
     a("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
@@ -2121,7 +2197,7 @@ def write_report(versions, git_head, ref_rows, rows, indexes, float_indexes, bro
 
     def speed_bits(task: str) -> str:
         parts = []
-        for cpu, abi in (("z80", "smallc"), ("8080", "smallc"), ("8085", "smallc"), ("z80", "zsdcc"), ("z80", "sdcc1")):
+        for cpu, abi in (("z80", "smallc"), ("8080", "smallc"), ("8085", "smallc"), ("sm83", "smallc"), ("z80", "zsdcc"), ("sm83", "zsdcc"), ("z80", "sdcc1")):
             ticks_n, nbytes = ref_cell(task, cpu, abi, "speed")
             if ticks_n is None:
                 continue
@@ -2134,7 +2210,7 @@ def write_report(versions, git_head, ref_rows, rows, indexes, float_indexes, bro
 
     a(f"Speed references are the fastest general sequence inside `max(4 * size_reference_bytes, size_reference_bytes + 64)` for that task, CPU and ABI that also satisfies the 5 percent entry rule at the scored n (byte-sum, isort, rle, hist-rmw and word-div by slope remainder; huffman by its timed n=0 entry run, because its per-symbol cost depends on the stream bits). This run has {measured_cells} measured cells, {absent} absent rows and {no_float} no-float rows ({len(rows)} rows in the compiler table) and {len(FAILURES)} failures. `compilers.toml` was not retuned. A correct compiler cell faster than its reference is an oracle fault.")
     a("")
-    a("The speed body is correct for any uint16 n and for a buffer at any address. The proof sweep covers n = 1, 2, 7, 64, 255, 256, 257, 512 and 1024 on 2048-byte buffers at offset 1 mod 256. Size references for byte-sum, 8080/8085 screen-copy and serial-out keep the short page-aligned `inc l` loop. That loop sets the budget and is not the speed score. z80 screen-copy's size reference is `ldir`, so it is the speed reference as well. isort's size reference inlines the Coleco key; its speed reference fills a 20-byte key table once and rewrites that sprite's key after each Y store. huffman, rle, fadd, fdiv, switch-op and indirect use one sequence for both goals, and that sequence is general.")
+    a("The speed body is correct for any uint16 n and for a buffer at any address. The proof sweep covers n = 1, 2, 7, 64, 255, 256, 257, 512 and 1024 on 2048-byte buffers at offset 1 mod 256. Size references for byte-sum, 8080/8085 screen-copy and serial-out keep the short page-aligned `inc l` loop. That loop sets the budget and is not the speed score. z80 screen-copy's size reference is `ldir`, so it is the speed reference as well. isort's size reference inlines the Coleco key; its speed reference fills a 20-byte key table once and rewrites that sprite's key after each Y store. huffman, rle, switch-op and indirect use one sequence for both goals, and that sequence is general. fadd and fdiv do too on z80, 8080 and 8085. On sm83 the speed body keeps the absolute-pointer walk and the size body is the shorter stack walk; both call the math32 callee.")
     a("")
     a(f"- byte-sum speed: `add a,(hl)` / `inc hl` and a 16-bit count. z80 is 26 T (`djnz`), 8080 and 8085 are 27 T (`dec b` / `jp nz`). The size loop stays `inc l` on the scored page. {speed_bits('byte-sum')}.")
     a("- screen-copy speed, z80: `ldir`, with n = 0 skipped because `ldir` of length 0 copies 65536 bytes. One `ldi` plus a jump is 26 T and loses to `ldir`. " + speed_bits("screen-copy") + ".")
@@ -2269,7 +2345,7 @@ def write_report(versions, git_head, ref_rows, rows, indexes, float_indexes, bro
     a("")
     a("## What this run does not claim")
     a("")
-    a("The rest of the catalogue (word-xor, long-shift, byte-mul, pred-count, field-churn, array-struct, frame-array, lib-qsort, lib-sprintf, lib-ldiv, parallel-out, io-order) is not in this slice. vm1, gbz80 and the z80-superset rows are not in this slice; 8085 is the non-main row. ez80-clang, fcc, hitech, dcc, gb-llvm and the sdcc 4.6.0 baseline are in the preset table and were not installed here, so they are absent rather than zero. No `memory_write` log is collected; the screen-copy deletion check is the complement prefill.")
+    a("The rest of the catalogue (word-xor, long-shift, byte-mul, pred-count, field-churn, array-struct, frame-array, lib-qsort, lib-sprintf, lib-ldiv, parallel-out, io-order) is not in this slice. vm1 and the z80-superset rows are not in this slice. sm83 is the gbz80 row: sccz80, 80cc and zsdcc are measured, and upstream sdcc, llvm-z80 and uc80 are absent on it. ez80-clang, fcc, hitech, dcc, gb-llvm and the sdcc 4.6.0 baseline are in the preset table and were not installed here, so they are absent rather than zero. sm83 serial-out is logged from the memory write at 0xFFD0 because that CPU has no OUT. The screen-copy deletion check is the complement prefill.")
     a("")
     (ROOT / "REPORT.md").write_text("\n".join(lines) + "\n")
 

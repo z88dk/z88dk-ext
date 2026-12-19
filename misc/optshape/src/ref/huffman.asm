@@ -13,26 +13,50 @@
 ; memory word stepped at each emit. (Keeping the stream in HL cost
 ; a push/pop pair at every descend and emit: 241534 T on z80 smallc
 ; against 207085 T for the memory-pointer form, at 188 bytes.)
-; z80 shifts with srl. 8080 and 8085 rotate with rrca; only bit 0 is
-; tested, and the buffer is replaced at the next refill.
+; z80 and gbz80 shift with srl. 8080 and 8085 rotate with rrca; only
+; bit 0 is tested, and the buffer is replaced at the next refill.
 ;
 ; spth's Coleco IY walker was slower and larger. 8080 and 8085 have
 ; no IY form.
 
     INCLUDE "prologue.inc"
 
+    IF __CPU_GBZ80__
+    ld a, c
+    ld (hf_n), a
+    ld a, b
+    ld (hf_n+1), a
+    ELSE
     ld (hf_n), bc
+    ENDIF
     pop de
+    IF __CPU_GBZ80__
+    ld a, e
+    ld (hf_dst), a
+    ld a, d
+    ld (hf_dst+1), a
+    ELSE
     ld (hf_dst), de
+    ENDIF
     ld de, hf_nodes
     ld b, 32
 hf_copy:
+IF __CPU_GBZ80__
+    ld a, (hl+)
+    ld (de), a
+    inc de
+ELSE
     ld a, (hl)
     ld (de), a
     inc hl
     inc de
+ENDIF
     dec b
+    IF __CPU_GBZ80__
+    jr nz, hf_copy
+    ELSE
     jp nz, hf_copy
+    ENDIF
     ld a, (hl)
     ld (hf_root), a
     inc hl
@@ -45,32 +69,79 @@ hf_copy:
     ld a, (hl)
     ld (hf_rs), a
     inc hl
+    IF __CPU_GBZ80__
+    ld a, l
+    ld (hf_ip), a
+    ld a, h
+    ld (hf_ip+1), a
+    ELSE
     ld (hf_ip), hl
+    ENDIF
     ld b, 8
     ld c, 0
 
 hf_sym:
+    IF __CPU_GBZ80__
+    ld a, (hf_n)
+    ld l, a
+    ld a, (hf_n+1)
+    ld h, a
+    ELSE
     ld hl, (hf_n)
+    ENDIF
     ld a, h
     or l
+    IF __CPU_GBZ80__
     jp z, hf_stop
+    ELSE
+    jp z, hf_stop
+    ENDIF
     dec hl
+    IF __CPU_GBZ80__
+    ld a, l
+    ld (hf_n), a
+    ld a, h
+    ld (hf_n+1), a
+    ELSE
     ld (hf_n), hl
+    ENDIF
     ld a, (hf_root)
     ld d, a
 hf_walk:
     ld a, b
     cp 8
+    IF __CPU_GBZ80__
+    jr nz, hf_shift
+    ELSE
     jp nz, hf_shift
+    ENDIF
+    IF __CPU_GBZ80__
+    ld a, (hf_ip)
+    ld l, a
+    ld a, (hf_ip+1)
+    ld h, a
+    ELSE
     ld hl, (hf_ip)
+    ENDIF
     ld a, (hl)
     ld c, a
     inc hl
+    IF __CPU_GBZ80__
+    ld a, l
+    ld (hf_ip), a
+    ld a, h
+    ld (hf_ip+1), a
+    ELSE
     ld (hf_ip), hl
+    ENDIF
     ld b, 0
+    IF __CPU_GBZ80__
+    jr hf_bit
+    ELSE
     jp hf_bit
+    ENDIF
 hf_shift:
-IF __CPU_Z80
+IF __CPU_Z80 + __CPU_GBZ80__
     srl c
 ELSE
     ld a, c
@@ -81,30 +152,58 @@ hf_bit:
     inc b
     ld a, c
     and 1
+    IF __CPU_GBZ80__
+    jr nz, hf_right
+    ELSE
     jp nz, hf_right
+    ENDIF
     ld a, (hf_ls)
     ld e, a
     ld a, d
     cp e
+    IF __CPU_GBZ80__
+    jr c, hf_left_in
+    ELSE
     jp c, hf_left_in
+    ENDIF
     ld a, (hf_rs)
     ld e, a
     ld a, d
     cp e
+    IF __CPU_GBZ80__
+    jr nc, hf_left_in
+    ELSE
     jp nc, hf_left_in
+    ENDIF
     ld e, 0
+    IF __CPU_GBZ80__
+    jr hf_emit
+    ELSE
     jp hf_emit
+    ENDIF
 hf_left_in:
     ld e, 0
+    IF __CPU_GBZ80__
+    jr hf_down
+    ELSE
     jp hf_down
+    ENDIF
 hf_right:
     ld a, (hf_bs)
     ld e, a
     ld a, d
     cp e
+    IF __CPU_GBZ80__
+    jr c, hf_right_in
+    ELSE
     jp c, hf_right_in
+    ENDIF
     ld e, 1
+    IF __CPU_GBZ80__
+    jr hf_emit
+    ELSE
     jp hf_emit
+    ENDIF
 hf_right_in:
     ld e, 1
 hf_down:
@@ -114,7 +213,11 @@ hf_down:
     ld hl, hf_nodes
     ld l, a
     ld d, (hl)
+    IF __CPU_GBZ80__
+    jr hf_walk
+    ELSE
     jp hf_walk
+    ENDIF
 hf_emit:
     ld a, d
     add a, a
@@ -123,10 +226,26 @@ hf_emit:
     ld l, a
     ld a, (hl)
     ld e, a
+    IF __CPU_GBZ80__
+    ld a, (hf_dst)
+    ld l, a
+    ld a, (hf_dst+1)
+    ld h, a
+    ELSE
     ld hl, (hf_dst)
+    ENDIF
     ld (hl), e
     inc hl
+    IF __CPU_GBZ80__
+    ld a, l
+    ld (hf_dst), a
+    ld a, h
+    ld (hf_dst+1), a
+    ELSE
     ld (hf_dst), hl
+    ENDIF
+    ; The walk back to hf_sym is more than 127 bytes on gbz80, so jr
+    ; does not reach. Both CPUs use jp.
     jp hf_sym
 
 hf_stop:

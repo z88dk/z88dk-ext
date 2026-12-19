@@ -2,11 +2,11 @@
 # at 3307ac3f684cab16cdff97120696186a9b5926d9 (17 December 2026).
 # https://github.com/zlfn/z80-bench/blob/3307ac3f684cab16cdff97120696186a9b5926d9/compilers.toml
 #
-# optshape reads each compiler's z80.<preset> array. sm83 rows, std,
-# nightly, latest and baseline stay so this file still matches the suite.
-# The runner drops -fframe-pointer on 8080 and 8085 (no IX). zsdcc,
-# upstream sdcc, llvm-z80 and uc80 are built on z80 only; other CPUs
-# are reported absent.
+# optshape reads z80.<preset> for z80, 8080 and 8085. It reads
+# sm83.<preset> for sccz80, 80cc and zsdcc. sdcc, llvm-z80 and gb-llvm
+# sm83 rows stay so this file still matches the sister suite; the runner
+# does not invoke them. The runner drops -fframe-pointer on 8080, 8085
+# and sm83 (no IX). Upstream sdcc, llvm-z80 and uc80 are z80 only.
 
 # Flags for each compiler, per target and preset. The presets go from the
 # smallest code to the fastest: "minsize", "size", "speed" and "aggressive",
