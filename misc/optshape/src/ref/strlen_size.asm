@@ -1,13 +1,23 @@
 ; Size reference for lib-strlen. The kernel object is the call and the
 ; stores. _strlen stays in code_lib, so its bytes are not the score.
 ;
-; smallc 8085: LDSI + LHLX + SHLX, 16 bytes. The other smallc CPUs
-; keep l_gint6sp and a direct store, 22 bytes. l_gint6sp reads sp+8,
-; which is src after the destination has been pushed.
+; smallc 8085: LDSI + LHLX + SHLX, 15 bytes. The destination is
+; loaded and parked on the stack before the call, so the length
+; pair stores straight through (de) after it; the old body saved
+; the length on the stack and swapped pairs to reach the same
+; store in 16 bytes. (Loading the destination after the call
+; does not work: the ld de,sp+n form clobbers HL, the length.)
+; The budget this sets is 79 bytes. The
+; other smallc CPUs keep l_gint6sp and a direct store, 22 bytes.
+; l_gint6sp reads sp+8, which is src after the destination has
+; been pushed.
 ;
 ; zsdcc: pop the caller-cleanup block and push it back, then call.
-; 19 bytes. The previous IX frame was 28 bytes and is not required
-; by the ABI for this call.
+; 17 bytes. The destination rides in BC across the call: the
+; vendored _strlen in src/runtime.asm touches only HL, DE and A,
+; so BC survives (the old body saved and restored BC around the
+; call for 2 more bytes). The previous IX frame was 28 bytes and
+; is not required by the ABI for this call.
 ;
 ; sdcccall(1): strlen's pointer arrives in HL and the length comes
 ; back in DE. n is not an argument of strlen; the epilogue still
@@ -25,11 +35,9 @@ _kernel:
     push hl
     push bc
     push de
-    push bc
     push hl
     call _strlen
     pop af
-    pop bc
 IF __CPU_GBZ80__
     ; The gb zsdcc helper leaves the length in DE.
     ld a, e
@@ -91,16 +99,15 @@ IF __CPU_8085__
     SECTION code_compiler
     PUBLIC _kernel
 _kernel:
-    ld de, sp+4
+    ld de, sp+6
+    ld hl, (de)
+    push hl
+    ld de, sp+6
     ld hl, (de)
     push hl
     call _strlen
+    pop af
     pop de
-    push hl
-    ld de, sp+8
-    ld hl, (de)
-    pop de
-    ex de, hl
     ld (de), hl
     ret
 ELSE

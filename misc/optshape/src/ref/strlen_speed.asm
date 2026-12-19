@@ -9,10 +9,11 @@
 ; 8080 and 8085 have no cpir. Ten compares per trip, each
 ; cp (hl) / jp z / inc hl, then jp back. The matching compare does
 ; not increment. Ten is the widest unroll inside the budget on
-; both CPUs (8080: 85 of 88 bytes from its 22-byte size reference;
-; 8085: 80 of 80 from its 16-byte reference; twelve compares are
-; 95 and 90 bytes). A 256-long straight chain does not fit either,
-; and inc l would wrap a page.
+; both CPUs (8080: 83 of 88 bytes from its 22-byte size reference;
+; 8085: 75 of 79 from its 15-byte reference; twelve compares are
+; 93 and 85 bytes). The entry is prologue0 (no load of n, which
+; this scan never reads). A 256-long straight chain does not fit
+; either, and inc l would wrap a page.
 ;   8080 continuing byte: cp (hl) 7 / jp z 10 / inc hl 5 = 22 T,
 ;   plus one jp per ten bytes.
 ;   8085: cp (hl) 7 / jp z 7 / inc hl 6 = 20 T, plus that jp.
@@ -58,7 +59,10 @@ ENDIF
     ld (hl), d
     ret
 ELSE
-    INCLUDE "prologue.inc"
+    ; prologue0: this body scans to the planted NUL and never
+    ; reads n, so the entry loads no count (the full prologue
+    ; loaded both bytes of n into BC for nothing).
+    INCLUDE "prologue0.inc"
 
     ld d, h
     ld e, l
