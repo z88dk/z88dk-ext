@@ -57,6 +57,14 @@ ENDIF
     ELSE
     jp nz, hf_copy
     ENDIF
+IF __CPU_Z80__
+    ; root, ls, bs, rs are four contiguous bytes in bss (see the
+    ; layout at the end): one ldir replaces four load/store
+    ; pairs, smaller and a few ticks faster.
+    ld de, hf_root
+    ld bc, 4
+    ldir
+ELSE
     ld a, (hl)
     ld (hf_root), a
     inc hl
@@ -69,6 +77,7 @@ ENDIF
     ld a, (hl)
     ld (hf_rs), a
     inc hl
+ENDIF
     IF __CPU_GBZ80__
     ld a, l
     ld (hf_ip), a
