@@ -11,7 +11,9 @@
 ; absolute-pointer walk for speed and a shorter stack walk for size.
 ; 8080 and 8085 use their own math32 product and the same call.
 
-    INCLUDE "prologue.inc"
+    ; prologue0: the loop runs a fixed 32 iterations and never
+    ; reads n, so the entry loads no count.
+    INCLUDE "prologue0.inc"
 
     EXTERN m32_fsadd_callee
 
