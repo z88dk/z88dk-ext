@@ -104,7 +104,7 @@ read that port. `serial_out.c` crashed there. The clone is freed with
 | --- | --- | --- |
 | byte-sum | wrapping sum of `n` bytes into `dst[0]` | size: B-counter, `inc l`, page-aligned scored n. Speed: `add a,(hl)` / `inc hl`, 16-bit count (26 T/byte on z80, 27 T on 8080 and 8085) |
 | screen-copy | stores through a `volatile` pointer | z80 both goals: `ldir`, skipping n = 0. 8080/8085 size: one-byte `inc l` / `inc e` B-counter. Speed: one odd byte, then two stack pairs per trip, any n and any alignment |
-| serial-out | `__sfr __at 0xD0` | size: one-byte `inc l` B-counter, immediate `out (n),a`. Speed: z80 `otir` pages plus an `outi` unroll filling the ABI budget (eight, or sixteen on zsdcc); 8080/8085 one stack pair per trip |
+| serial-out | `__sfr __at 0xD0` | size: one-byte `inc l` B-counter, immediate `out (n),a`. Speed: z80 `otir` pages plus an eight-`outi` unroll within the ABI budget; 8080/8085 one stack pair per trip |
 | lib-strlen | calls `strlen` and stores the length | speed: `cpir` on z80; ten `cp (hl)` / `jp z` / `inc hl` on 8080 and 8085. Size: `call _strlen` |
 | isort | `spm_sort` of 20 `struct cvu_sprite`, then the stdcbench Y update `n` times | size: inlined Coleco key, key in C and shift index in B. Speed: 20-byte key table, filled once and rewritten after each Y store |
 | huffman | iterative `cvu_get_huffman`, `n` symbols | register-resident walk for both goals. z80 `srl`; 8080 and 8085 `rrca` |
@@ -240,15 +240,15 @@ call. Translated to z88dk-z80asm and linked with the same prologue,
 same page and n = 247, both seeds match the host fold. The Huffman
 human kernel is 290597 T / 205 bytes (smallc and zsdcc) and 290550 T
 / 199 bytes (sdcc1). The walker is 89 bytes and the input helper is
-10. The reference is 207085 T / 188 bytes on z80 smallc and zsdcc,
-221268 / 193 on 8080, 206912 / 188 on 8085, and 207038 / 182 on sdcc1.
+10. The reference is 207080 T / 176 bytes on z80 smallc and zsdcc,
+221268 / 193 on 8080, 206912 / 188 on 8085, and 207033 / 170 on sdcc1.
 The node bytes are copied once onto a page-aligned table; the stream
 pointer is a memory word loaded only at a refill, and the output
 pointer is a memory word stepped at each emit. The RLE human
 kernel is 103257 T / 176 bytes (smallc and zsdcc) and 103210 T / 170
 bytes (sdcc1). The walker is 76 bytes and the input helper is 10. The
-reference is 31432 T / 91 bytes on z80 smallc and zsdcc, 32170 / 91
-on 8080, 30972 / 86 on 8085, and 31385 / 85 on sdcc1. The human kernels
+reference is 26148 T / 87 bytes on z80 smallc and zsdcc, 26486 / 88
+on 8080, 25487 / 83 on 8085, and 26101 / 81 on sdcc1. The human kernels
 are slower and larger on every z80 ABI, so
 the reference keeps one portable sequence per task for both goals.
 8080 and 8085 have no IY form of those routines. isort has no hand
