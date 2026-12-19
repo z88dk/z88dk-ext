@@ -164,10 +164,12 @@ that are not page-aligned. The proof rebuilds each speed reference
 with 2048-byte buffers at offset 1 mod 256 and checks n = 1, 2, 7,
 64, 255, 256, 257, 512 and 1024 at seed `0x1357`. z80 screen-copy's
 size reference is `ldir`, which is already general, so it is the
-speed reference too. isort's size reference inlines the Coleco key
-and its speed reference is the key table. huffman, rle, switch-op
-and indirect each use one sequence for both goals, so that sequence
-is general. fadd and fdiv do too on z80, 8080 and 8085. On sm83 the
+speed reference too. isort's size reference calls a shared key
+routine; its speed reference is the key table. huffman and rle each
+use a shorter size body; the speed body stays the faster sequence.
+switch-op and indirect each use one sequence for both goals, so
+that sequence is general. fadd and fdiv do too on z80, 8080 and
+8085. On sm83 the
 speed body keeps the absolute-pointer walk and the size body is the
 shorter stack walk; both call the math32 callee.
 
