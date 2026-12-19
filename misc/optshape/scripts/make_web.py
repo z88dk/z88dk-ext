@@ -84,13 +84,18 @@ def radar(parts: list[str], cx: float, cy: float, radius: float, tasks: list[str
             f'<text x="{lx:.1f}" y="{ly:.1f}" text-anchor="{anchor}" font-size="9" fill="#444">{task}</text>'
         )
     for name, scores in series:
-        if any(task not in scores for task in tasks):
-            continue
-        colour = COLOURS.get(name, "#555555")
+        # A missing score (an oracle exception) is a hole in this
+        # series' polygon, not a reason to drop the whole series.
+        # Points keep their spoke index, so the hole stays in place.
         points = []
         for i, task in enumerate(tasks):
+            if task not in scores:
+                continue
             reach = max(0.0, min(100.0, scores[task])) / 100.0
             points.append(polar(cx, cy, radius * reach, i, count))
+        if not points:
+            continue
+        colour = COLOURS.get(name, "#555555")
         parts.append(
             f'<polygon points="{" ".join(fmt(x, y) for x, y in points)}" '
             f'fill="{colour}" fill-opacity="0.06" stroke="{colour}" stroke-width="1.8" stroke-linejoin="round"/>'
