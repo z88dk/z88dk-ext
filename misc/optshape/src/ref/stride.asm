@@ -5,8 +5,9 @@
 ; is general for any n and any alignment. A zero stride cannot
 ; happen: the mask-or-one is at least 1.
 ;
-; Size: the general end-pointer loop alone (45 bytes on z80
-; smallc). It is the shortest correct sequence here. The stride
+; Size: the general end-pointer loop alone (43 bytes on z80
+; smallc; the two loop jumps are jr). It is the shortest correct
+; sequence here. The stride
 ; rides in BC (B = 0) and advances the cursor with one add hl,bc
 ; between two ex de,hl swaps on z80, 8080 and 8085; the push af
 ; park the entry once kept for the stride was dead on every CPU
@@ -53,7 +54,9 @@ st_loop:
     sub l
     ld a, d
     sbc a, h
-IF __CPU_GBZ80__
+    ; z80 size uses jr (ticks unscored). z80 speed keeps jp so the
+    ; taken back-edge stays 10 T against jr at 12 T.
+IF __CPU_GBZ80__ | (__CPU_Z80__ & (1 - OPT_SPEED))
     jr nc, st_done
 ELSE
     jp nc, st_done
@@ -72,7 +75,7 @@ ELSE
     add hl, bc
     ex de, hl
 ENDIF
-IF __CPU_GBZ80__
+IF __CPU_GBZ80__ | (__CPU_Z80__ & (1 - OPT_SPEED))
     jr st_loop
 ELSE
     jp st_loop
