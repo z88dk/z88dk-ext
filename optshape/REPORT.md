@@ -36,7 +36,7 @@ The second seed, `0xACE1`, is the same image with a different patched word and i
 - `uc80`: uc80 0.14.0, uc_core 0.6.0, upeepz80 0.2.8, um80 0.4.4 / PyPI wheel uc80-0.14.0-py3-none-any.whl
 
 Reference revision: sha256 `797f1ab707e5b9204d6ad57f951394624ff57e12f4d8fc2b196263da0f16ada4` of `src/ref`.
-Worktree HEAD while this file was generated: `034689145170a8eae828127730b340e36a574a0d`.
+Worktree HEAD while this file was generated: `edf37361778b5e5092044e9cd4c91709a7139246`.
 When this report is committed together with those sources, that HEAD is the parent of the adding commit. The digest is the revision the table uses.
 Published seed `0x1357` gives n = 247. Deletion seed `0xACE1` gives n = 225. Both are in 64..256.
 Score is `100 * reference / measured`, rounded half up to one decimal. A checksum miss or a counter hit scores 0. A correct result better than the reference is an oracle fault and is not published as a score above 100. The budget is the fair speed class. Beating the speed reference inside `max(4 * size_reference_bytes, size_reference_bytes + 64)` means the reference is not optimum, and that stays an oracle fault. A speed-goal cell (the speed or aggressive preset) whose checksum passed, whose ticks are strictly under the speed reference, and whose kernel bytes exceed that budget bought the win with code or data the reference is not allowed to use. That cell is an oracle exception: ticks and kernel bytes are reported, the score is empty, the prove does not fail, and the cell is left out of the slice index. A missing score is not treated as 0. A size-goal cell smaller than its reference stays an oracle fault.
