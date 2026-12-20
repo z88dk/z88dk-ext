@@ -11,12 +11,11 @@
 # `git diff --cached --quiet` check.
 #
 # A workflow_dispatch from a branch other than master still publishes
-# the wiki and the data branch. ext-commit is the newest non-bot commit
-# of the ref that was proved. The next master run skips only when its
-# own non-bot commit and compiler stamps equal that record, so a branch
-# that changed benchmark sources cannot make master skip. The master
-# commit stays gated: pushing that branch's tree to master would
-# overwrite the default branch, and the stamp cannot undo that.
+# the wiki. Data stamps are recorded only on a master-ref run, after
+# the wiki and repository pushes succeed. A non-master dispatch does
+# not record them. Its ext-commit can equal master's, and writing the
+# new compiler stamps would make the next master run skip the
+# repository refresh.
 #
 # Root README.md and misc/optshape/README.md are hand-written. prove and
 # make_wiki do not regenerate lines in them. This script does not stage
@@ -132,23 +131,30 @@ else
   echo "::notice::Workflow ref is ${GITHUB_REF:-not master}. Not committing the report to master."
 fi
 
-# Data stamps last.
-mkdir -p optshape-data/optshape
-cp misc/optshape/REPORT.md optshape-data/optshape/REPORT.md
-cp misc/optshape/optshape.svg optshape-data/optshape/optshape.svg
-cp misc/optshape/optshape-z80.svg optshape-data/optshape/optshape-z80.svg
-cp versions.json optshape-data/optshape/versions.json
-git -C optshape-data add \
-  optshape/versions.json \
-  optshape/REPORT.md \
-  optshape/optshape.svg \
-  optshape/optshape-z80.svg
-if git -C optshape-data diff --cached --quiet; then
-  echo "::notice::Data branch already matches this prove. No data commit."
+# Data stamps last. Recorded only on a master-ref run, after the wiki
+# and repository pushes above have succeeded. Skip the copy as well as
+# the commit: a dirty data worktree would hide the unrecorded stamps
+# from a later check in the same checkout.
+if [ "$PUBLISH_MASTER" != "true" ]; then
+  echo "::notice::Data stamps are not recorded on a non-master dispatch."
 else
-  git_as_bot -C optshape-data commit -q -m "$data_msg"
-  if ! git -C optshape-data push -q origin HEAD:data; then
-    echo "::error::Push of the optshape data branch failed. The stamps were not recorded, so the next run will prove again."
-    exit 1
+  mkdir -p optshape-data/optshape
+  cp misc/optshape/REPORT.md optshape-data/optshape/REPORT.md
+  cp misc/optshape/optshape.svg optshape-data/optshape/optshape.svg
+  cp misc/optshape/optshape-z80.svg optshape-data/optshape/optshape-z80.svg
+  cp versions.json optshape-data/optshape/versions.json
+  git -C optshape-data add \
+    optshape/versions.json \
+    optshape/REPORT.md \
+    optshape/optshape.svg \
+    optshape/optshape-z80.svg
+  if git -C optshape-data diff --cached --quiet; then
+    echo "::notice::Data branch already matches this prove. No data commit."
+  else
+    git_as_bot -C optshape-data commit -q -m "$data_msg"
+    if ! git -C optshape-data push -q origin HEAD:data; then
+      echo "::error::Push of the optshape data branch failed. The stamps were not recorded, so the next run will prove again."
+      exit 1
+    fi
   fi
 fi

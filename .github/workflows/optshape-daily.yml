@@ -143,9 +143,9 @@ jobs:
 
       # Schedule runs on the default branch, which is master.
       # workflow_dispatch from another ref must not push prove output
-      # to master. Wiki and data still run. ext-commit is the non-bot
-      # commit that was proved, so the next master run skips only when
-      # that commit and the compiler stamps match its own.
+      # to master. Data stamps are recorded only on a master-ref run,
+      # after the wiki and repository pushes succeed. Wiki still runs
+      # on a non-master dispatch. It carries no stamps.
       - name: Publish wiki, repository report, and data branch
         if: success() && steps.check.outputs.run == 'true' && steps.prove.outcome == 'success'
         env:

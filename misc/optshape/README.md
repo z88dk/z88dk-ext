@@ -259,7 +259,7 @@ each Y store, and both sort probes load that byte.
 
 Before these three tasks the committed report had 128 measured cells,
 24 absent rows and 152 compiler-table rows. Absent rows are missing
-compilers and CPUs, so they stay 24. The prove printout is the count
+compilers and CPUs. The prove printout is the count
 for this tree.
 
 ## CPUs
@@ -398,11 +398,10 @@ overwrite `master`. This `README.md` and the root `README.md` are
 hand-written. That commit does not rewrite them. Last, it commits
 `versions.json`, `REPORT.md` and both SVGs on the `data` branch and
 pushes that branch. A failure before the data push leaves the stamps
-unrecorded, and the next run proves again. Wiki and data still publish
-on a non-master dispatch. That dispatch records the non-bot commit it
-proved. The next master run skips only when its own non-bot commit and
-compiler stamps equal that record, so a branch that changed the
-benchmark sources cannot make master skip.
+unrecorded, and the next run proves again. Data stamps are recorded
+only on a master-ref run, after the wiki and repository pushes succeed.
+A non-master dispatch still publishes the wiki and does not record
+stamps.
 
 The action uses the built-in `GITHUB_TOKEN` with `contents: write`.
 `actions/checkout` persists that token in the local git config
