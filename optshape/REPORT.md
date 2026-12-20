@@ -25,13 +25,13 @@ The second seed, `0xACE1`, is the same image with a different patched word and i
 
 ## Tools
 
-- `zcc`: Options: / zcc - Frontend for the z88dk Cross-C Compiler - v27900-9e4211b85c-20261219
+- `zcc`: Options: / zcc - Frontend for the z88dk Cross-C Compiler - v27908-1637d2f16b-20261219
 - `z88dk-z80asm`: Z80 Macro Assembler 27868-e6a7463ff6-20261218 / (c) InterLogic 1993-2009, Paulo Custodio 2011-2026
 - `z88dk-ticks`: z88dk-ticks is derived from a silent Z80 emulator by Antonio Villena (v0.14c beta) / z88dk-ticks [-x <file>] [-pc X] [-start X] [-end X] [-counter X] <input_file>
-- `sccz80`: Small-C/Plus - z80 Crosscompiler   Version: 27900-9e4211b85c-20261219 / (C) 1980-2026 Cain, Van Zandt, Hendrix, Yorston, z88dk
-- `80cc`: 80cc - z80 family Crosscompiler   Version: 27900-9e4211b85c-20261219 / (C) 1980-2026 Cain, Van Zandt, Hendrix, Yorston, z88dk
+- `sccz80`: Small-C/Plus - z80 Crosscompiler   Version: 27908-1637d2f16b-20261219 / (C) 1980-2026 Cain, Van Zandt, Hendrix, Yorston, z88dk
+- `80cc`: 80cc - z80 family Crosscompiler   Version: 27908-1637d2f16b-20261219 / (C) 1980-2026 Cain, Van Zandt, Hendrix, Yorston, z88dk
 - `zsdcc`: ZSDCC IS A MODIFICATION OF SDCC FOR Z88DK / Build: 4.6.0 #16639 (Linux) pr3093 Dec 19 2026
-- `sdcc`: SDCC : z80/sm83 TD- 4.6.7 #17579 (Linux) / published under GNU General Public License (GPL)
+- `sdcc`: SDCC : z80/sm83 TD- 4.6.7 #17594 (Linux) / published under GNU General Public License (GPL)
 - `llvm-z80`: clang version 24.0.0git (https://github.com/llvm-z80/llvm-z80 959cca56d82f30bf055e155972c42c819266531a) / Target: unknown
 - `uc80`: uc80 0.14.0, uc_core 0.6.0, upeepz80 0.2.8, um80 0.4.4 / PyPI wheel uc80-0.14.0-py3-none-any.whl
 
@@ -267,14 +267,14 @@ Presets come from `compilers.toml` (the z80-bench table). `minsize` and `size` s
 
 | Compiler | CPU | Preset | Flags | Task | Checksum | Ref ticks | Ticks | Ref bytes | Kernel bytes | Image bytes | Score | Note |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| sccz80 | z80 | minsize | `-O3` | byte-sum | pass | 6200 | 144366 | 27 | 93 | 1279 | 29.0 | pass |
+| sccz80 | z80 | minsize | `-O3` | byte-sum | pass | 6200 | 141896 | 27 | 92 | 1278 | 29.3 | pass |
 | sccz80 | z80 | minsize | `-O3` | screen-copy | pass | 5462 | 157162 | 26 | 73 | 1259 | 35.6 | pass |
 | sccz80 | z80 | minsize | `-O3` | serial-out | pass | 8850 | 108675 | 14 | 55 | 1241 | 25.5 | pass |
 | sccz80 | z80 | minsize | `-O3` | isort | pass | 2109143 | 6462026 | 277 | 695 | 1981 | 39.9 | pass |
 | sccz80 | z80 | minsize | `-O3` | huffman | pass | 212512 | 1346032 | 156 | 524 | 1712 | 29.8 | pass |
 | sccz80 | z80 | minsize | `-O3` | rle | pass | 29146 | 267766 | 80 | 250 | 1694 | 32.0 | pass |
-| sccz80 | z80 | minsize | `-O3` | switch-op | pass | 30736 | 263907 | 100 | 254 | 1440 | 39.4 | pass |
-| sccz80 | z80 | minsize | `-O3` | indirect | pass | 30736 | 215238 | 100 | 207 | 1410 | 48.3 | pass |
+| sccz80 | z80 | minsize | `-O3` | switch-op | pass | 30736 | 264248 | 100 | 255 | 1441 | 39.2 | pass |
+| sccz80 | z80 | minsize | `-O3` | indirect | pass | 30736 | 215455 | 100 | 207 | 1410 | 48.3 | pass |
 | sccz80 | z80 | minsize | `-O3` | word-div | pass | 209625 | 495160 | 54 | 144 | 1330 | 37.5 | pass |
 | sccz80 | z80 | minsize | `-O3` | const-div | pass | 119057 | 278149 | 53 | 146 | 1332 | 36.3 | pass |
 | sccz80 | z80 | minsize | `-O3` | hist-rmw | pass | 18288 | 140198 | 31 | 52 | 1238 | 59.6 | pass |
@@ -282,14 +282,14 @@ Presets come from `compilers.toml` (the z80-bench table). `minsize` and `size` s
 | sccz80 | z80 | minsize | `-O3` | lib-memcpy | pass | 5485 | 5782 | 3 | 17 | 1203 | 17.6 | pass |
 | sccz80 | z80 | minsize | `-O3` | crc32 | pass | 191433 | 1099213 | 85 | 267 | 1527 | 31.8 | pass |
 | sccz80 | z80 | minsize | `-O3` | frame-array | pass | 31671 | 241597 | 84 | 261 | 1447 | 32.2 | pass |
-| sccz80 | z80 | size | `-O2` | byte-sum | pass | 6200 | 144366 | 27 | 93 | 1279 | 29.0 | pass |
+| sccz80 | z80 | size | `-O2` | byte-sum | pass | 6200 | 141896 | 27 | 92 | 1278 | 29.3 | pass |
 | sccz80 | z80 | size | `-O2` | screen-copy | pass | 5462 | 157150 | 26 | 74 | 1260 | 35.1 | pass |
 | sccz80 | z80 | size | `-O2` | serial-out | pass | 8850 | 108675 | 14 | 55 | 1241 | 25.5 | pass |
 | sccz80 | z80 | size | `-O2` | isort | pass | 2109143 | 6462014 | 277 | 696 | 1982 | 39.8 | pass |
 | sccz80 | z80 | size | `-O2` | huffman | pass | 212512 | 1346020 | 156 | 525 | 1713 | 29.7 | pass |
 | sccz80 | z80 | size | `-O2` | rle | pass | 29146 | 269459 | 80 | 255 | 1699 | 31.4 | pass |
-| sccz80 | z80 | size | `-O2` | switch-op | pass | 30736 | 263907 | 100 | 254 | 1440 | 39.4 | pass |
-| sccz80 | z80 | size | `-O2` | indirect | pass | 30736 | 215362 | 100 | 208 | 1411 | 48.1 | pass |
+| sccz80 | z80 | size | `-O2` | switch-op | pass | 30736 | 264248 | 100 | 255 | 1441 | 39.2 | pass |
+| sccz80 | z80 | size | `-O2` | indirect | pass | 30736 | 215579 | 100 | 208 | 1411 | 48.1 | pass |
 | sccz80 | z80 | size | `-O2` | word-div | pass | 209625 | 495148 | 54 | 145 | 1331 | 37.2 | pass |
 | sccz80 | z80 | size | `-O2` | const-div | pass | 119057 | 268555 | 53 | 151 | 1337 | 35.1 | pass |
 | sccz80 | z80 | size | `-O2` | hist-rmw | pass | 18288 | 140198 | 31 | 52 | 1238 | 59.6 | pass |
@@ -297,14 +297,14 @@ Presets come from `compilers.toml` (the z80-bench table). `minsize` and `size` s
 | sccz80 | z80 | size | `-O2` | lib-memcpy | pass | 5485 | 5782 | 3 | 17 | 1203 | 17.6 | pass |
 | sccz80 | z80 | size | `-O2` | crc32 | pass | 191433 | 1099185 | 85 | 272 | 1532 | 31.3 | pass |
 | sccz80 | z80 | size | `-O2` | frame-array | pass | 31671 | 236374 | 84 | 265 | 1451 | 31.7 | pass |
-| sccz80 | z80 | speed | `-O2 --opt-code-speed` | byte-sum | pass | 6747 | 110665 | 63 | 112 | 1298 | 6.1 | pass |
+| sccz80 | z80 | speed | `-O2 --opt-code-speed` | byte-sum | pass | 6747 | 108195 | 63 | 111 | 1297 | 6.2 | pass |
 | sccz80 | z80 | speed | `-O2 --opt-code-speed` | screen-copy | pass | 5462 | 113336 | 26 | 94 | 1280 | 4.8 | pass |
 | sccz80 | z80 | speed | `-O2 --opt-code-speed` | serial-out | pass | 4646 | 81657 | 69 | 71 | 1257 | 5.7 | pass |
 | sccz80 | z80 | speed | `-O2 --opt-code-speed` | isort | pass | 1699002 | 6394372 | 333 | 814 | 2100 | 26.6 | pass |
 | sccz80 | z80 | speed | `-O2 --opt-code-speed` | huffman | pass | 207080 | 1117726 | 176 | 613 | 1801 | 18.5 | pass |
 | sccz80 | z80 | speed | `-O2 --opt-code-speed` | rle | pass | 26148 | 218256 | 87 | 316 | 1760 | 12.0 | pass |
-| sccz80 | z80 | speed | `-O2 --opt-code-speed` | switch-op | pass | 30736 | 230206 | 100 | 273 | 1459 | 13.4 | pass |
-| sccz80 | z80 | speed | `-O2 --opt-code-speed` | indirect | pass | 30736 | 164755 | 100 | 236 | 1439 | 18.7 | pass |
+| sccz80 | z80 | speed | `-O2 --opt-code-speed` | switch-op | pass | 30736 | 148275 | 100 | 281 | 1467 | 20.7 | pass |
+| sccz80 | z80 | speed | `-O2 --opt-code-speed` | indirect | pass | 30736 | 164972 | 100 | 236 | 1439 | 18.6 | pass |
 | sccz80 | z80 | speed | `-O2 --opt-code-speed` | word-div | pass | 155930 | 434484 | 166 | 186 | 1372 | 35.9 | pass |
 | sccz80 | z80 | speed | `-O2 --opt-code-speed` | const-div | pass | 85409 | 231806 | 181 | 176 | 1362 | 36.8 | pass |
 | sccz80 | z80 | speed | `-O2 --opt-code-speed` | hist-rmw | pass | 24489 | 116665 | 42 | 65 | 1251 | 21.0 | pass |
@@ -312,14 +312,14 @@ Presets come from `compilers.toml` (the z80-bench table). `minsize` and `size` s
 | sccz80 | z80 | speed | `-O2 --opt-code-speed` | lib-memcpy | pass | 5465 | 5755 | 27 | 22 | 1208 | 95.0 | pass |
 | sccz80 | z80 | speed | `-O2 --opt-code-speed` | crc32 | pass | 157839 | 1092390 | 265 | 282 | 1542 | 14.4 | pass |
 | sccz80 | z80 | speed | `-O2 --opt-code-speed` | frame-array | pass | 31671 | 200869 | 84 | 304 | 1490 | 15.8 | pass |
-| sccz80 | z80 | aggressive | `-O3 --opt-code-speed` | byte-sum | pass | 6747 | 110665 | 63 | 112 | 1298 | 6.1 | pass |
+| sccz80 | z80 | aggressive | `-O3 --opt-code-speed` | byte-sum | pass | 6747 | 108195 | 63 | 111 | 1297 | 6.2 | pass |
 | sccz80 | z80 | aggressive | `-O3 --opt-code-speed` | screen-copy | pass | 5462 | 113336 | 26 | 94 | 1280 | 4.8 | pass |
 | sccz80 | z80 | aggressive | `-O3 --opt-code-speed` | serial-out | pass | 4646 | 81657 | 69 | 71 | 1257 | 5.7 | pass |
 | sccz80 | z80 | aggressive | `-O3 --opt-code-speed` | isort | pass | 1699002 | 6394372 | 333 | 814 | 2100 | 26.6 | pass |
 | sccz80 | z80 | aggressive | `-O3 --opt-code-speed` | huffman | pass | 207080 | 1117726 | 176 | 613 | 1801 | 18.5 | pass |
 | sccz80 | z80 | aggressive | `-O3 --opt-code-speed` | rle | pass | 26148 | 216527 | 87 | 314 | 1758 | 12.1 | pass |
-| sccz80 | z80 | aggressive | `-O3 --opt-code-speed` | switch-op | pass | 30736 | 230206 | 100 | 273 | 1459 | 13.4 | pass |
-| sccz80 | z80 | aggressive | `-O3 --opt-code-speed` | indirect | pass | 30736 | 164755 | 100 | 236 | 1439 | 18.7 | pass |
+| sccz80 | z80 | aggressive | `-O3 --opt-code-speed` | switch-op | pass | 30736 | 148275 | 100 | 281 | 1467 | 20.7 | pass |
+| sccz80 | z80 | aggressive | `-O3 --opt-code-speed` | indirect | pass | 30736 | 164972 | 100 | 236 | 1439 | 18.6 | pass |
 | sccz80 | z80 | aggressive | `-O3 --opt-code-speed` | word-div | pass | 155930 | 434484 | 166 | 186 | 1372 | 35.9 | pass |
 | sccz80 | z80 | aggressive | `-O3 --opt-code-speed` | const-div | pass | 85409 | 231806 | 181 | 176 | 1362 | 36.8 | pass |
 | sccz80 | z80 | aggressive | `-O3 --opt-code-speed` | hist-rmw | pass | 24489 | 116665 | 42 | 65 | 1251 | 21.0 | pass |
@@ -327,14 +327,14 @@ Presets come from `compilers.toml` (the z80-bench table). `minsize` and `size` s
 | sccz80 | z80 | aggressive | `-O3 --opt-code-speed` | lib-memcpy | pass | 5465 | 5755 | 27 | 22 | 1208 | 95.0 | pass |
 | sccz80 | z80 | aggressive | `-O3 --opt-code-speed` | crc32 | pass | 157839 | 1092386 | 265 | 281 | 1541 | 14.4 | pass |
 | sccz80 | z80 | aggressive | `-O3 --opt-code-speed` | frame-array | pass | 31671 | 200869 | 84 | 304 | 1490 | 15.8 | pass |
-| sccz80 | 8080 | minsize | `-O3` | byte-sum | pass | 6943 | 169543 | 29 | 95 | 1214 | 30.5 | pass |
+| sccz80 | 8080 | minsize | `-O3` | byte-sum | pass | 6943 | 167567 | 29 | 94 | 1213 | 30.9 | pass |
 | sccz80 | 8080 | minsize | `-O3` | screen-copy | pass | 9891 | 152457 | 28 | 73 | 1192 | 38.4 | pass |
 | sccz80 | 8080 | minsize | `-O3` | serial-out | pass | 9350 | 105207 | 16 | 55 | 1174 | 29.1 | pass |
 | sccz80 | 8080 | minsize | `-O3` | isort | pass | 2122758 | 6410062 | 299 | 698 | 1917 | 42.8 | pass |
 | sccz80 | 8080 | minsize | `-O3` | huffman | pass | 221324 | 1429350 | 173 | 528 | 1905 | 32.8 | pass |
 | sccz80 | 8080 | minsize | `-O3` | rle | pass | 28316 | 282864 | 86 | 249 | 1626 | 34.5 | pass |
-| sccz80 | 8080 | minsize | `-O3` | switch-op | pass | 33195 | 257392 | 117 | 254 | 1373 | 46.1 | pass |
-| sccz80 | 8080 | minsize | `-O3` | indirect | pass | 33195 | 209549 | 117 | 205 | 1341 | 57.1 | pass |
+| sccz80 | 8080 | minsize | `-O3` | switch-op | pass | 33195 | 257795 | 117 | 255 | 1374 | 45.9 | pass |
+| sccz80 | 8080 | minsize | `-O3` | indirect | pass | 33195 | 209828 | 117 | 205 | 1341 | 57.1 | pass |
 | sccz80 | 8080 | minsize | `-O3` | word-div | pass | 217195 | 519764 | 56 | 146 | 1265 | 38.4 | pass |
 | sccz80 | 8080 | minsize | `-O3` | const-div | pass | 122291 | 291229 | 55 | 151 | 1270 | 36.4 | pass |
 | sccz80 | 8080 | minsize | `-O3` | hist-rmw | pass | 18783 | 136978 | 33 | 52 | 1171 | 63.5 | pass |
@@ -342,14 +342,14 @@ Presets come from `compilers.toml` (the z80-bench table). `minsize` and `size` s
 | sccz80 | 8080 | minsize | `-O3` | lib-memcpy | pass | 12155 | 12451 | 3 | 17 | 1136 | 17.6 | pass |
 | sccz80 | 8080 | minsize | `-O3` | crc32 | pass | 302607 | 1487149 | 93 | 263 | 1482 | 35.4 | pass |
 | sccz80 | 8080 | minsize | `-O3` | frame-array | pass | 45488 | 276158 | 103 | 264 | 1383 | 39.0 | pass |
-| sccz80 | 8080 | size | `-O2` | byte-sum | pass | 6943 | 164356 | 29 | 96 | 1215 | 30.2 | pass |
+| sccz80 | 8080 | size | `-O2` | byte-sum | pass | 6943 | 162380 | 29 | 95 | 1214 | 30.5 | pass |
 | sccz80 | 8080 | size | `-O2` | screen-copy | pass | 9891 | 152447 | 28 | 74 | 1193 | 37.8 | pass |
 | sccz80 | 8080 | size | `-O2` | serial-out | pass | 9350 | 105207 | 16 | 55 | 1174 | 29.1 | pass |
 | sccz80 | 8080 | size | `-O2` | isort | pass | 2122758 | 6410052 | 299 | 699 | 1918 | 42.8 | pass |
 | sccz80 | 8080 | size | `-O2` | huffman | pass | 221324 | 1426850 | 173 | 531 | 1908 | 32.6 | pass |
 | sccz80 | 8080 | size | `-O2` | rle | pass | 28316 | 282083 | 86 | 255 | 1632 | 33.7 | pass |
-| sccz80 | 8080 | size | `-O2` | switch-op | pass | 33195 | 257392 | 117 | 254 | 1373 | 46.1 | pass |
-| sccz80 | 8080 | size | `-O2` | indirect | pass | 33195 | 209704 | 117 | 206 | 1342 | 56.8 | pass |
+| sccz80 | 8080 | size | `-O2` | switch-op | pass | 33195 | 257795 | 117 | 255 | 1374 | 45.9 | pass |
+| sccz80 | 8080 | size | `-O2` | indirect | pass | 33195 | 209983 | 117 | 206 | 1342 | 56.8 | pass |
 | sccz80 | 8080 | size | `-O2` | word-div | pass | 217195 | 514567 | 56 | 148 | 1267 | 37.8 | pass |
 | sccz80 | 8080 | size | `-O2` | const-div | pass | 122291 | 279790 | 55 | 157 | 1276 | 35.0 | pass |
 | sccz80 | 8080 | size | `-O2` | hist-rmw | pass | 18783 | 136978 | 33 | 52 | 1171 | 63.5 | pass |
@@ -357,14 +357,14 @@ Presets come from `compilers.toml` (the z80-bench table). `minsize` and `size` s
 | sccz80 | 8080 | size | `-O2` | lib-memcpy | pass | 12155 | 12451 | 3 | 17 | 1136 | 17.6 | pass |
 | sccz80 | 8080 | size | `-O2` | crc32 | pass | 302607 | 1479462 | 93 | 270 | 1489 | 34.4 | pass |
 | sccz80 | 8080 | size | `-O2` | frame-array | pass | 45488 | 262938 | 103 | 271 | 1390 | 38.0 | pass |
-| sccz80 | 8080 | speed | `-O2 --opt-code-speed` | byte-sum | pass | 6998 | 117815 | 69 | 118 | 1237 | 5.9 | pass |
+| sccz80 | 8080 | speed | `-O2 --opt-code-speed` | byte-sum | pass | 6998 | 115839 | 69 | 117 | 1236 | 6.0 | pass |
 | sccz80 | 8080 | speed | `-O2 --opt-code-speed` | screen-copy | pass | 6240 | 110117 | 112 | 94 | 1213 | 5.7 | pass |
 | sccz80 | 8080 | speed | `-O2 --opt-code-speed` | serial-out | pass | 8286 | 79179 | 63 | 71 | 1190 | 10.5 | pass |
 | sccz80 | 8080 | speed | `-O2 --opt-code-speed` | isort | pass | 1714569 | 6343373 | 328 | 817 | 2036 | 27.0 | pass |
 | sccz80 | 8080 | speed | `-O2 --opt-code-speed` | huffman | pass | 221268 | 1196029 | 193 | 620 | 1997 | 18.5 | pass |
 | sccz80 | 8080 | speed | `-O2 --opt-code-speed` | rle | pass | 26486 | 216444 | 88 | 321 | 1698 | 12.2 | pass |
-| sccz80 | 8080 | speed | `-O2 --opt-code-speed` | switch-op | pass | 33195 | 224683 | 117 | 273 | 1392 | 14.8 | pass |
-| sccz80 | 8080 | speed | `-O2 --opt-code-speed` | indirect | pass | 33195 | 160550 | 117 | 234 | 1370 | 20.7 | pass |
+| sccz80 | 8080 | speed | `-O2 --opt-code-speed` | switch-op | pass | 33195 | 145891 | 117 | 281 | 1400 | 22.8 | pass |
+| sccz80 | 8080 | speed | `-O2 --opt-code-speed` | indirect | pass | 33195 | 160829 | 117 | 234 | 1370 | 20.6 | pass |
 | sccz80 | 8080 | speed | `-O2 --opt-code-speed` | word-div | pass | 149517 | 442049 | 182 | 192 | 1311 | 33.8 | pass |
 | sccz80 | 8080 | speed | `-O2 --opt-code-speed` | const-div | pass | 84776 | 236155 | 194 | 185 | 1304 | 35.9 | pass |
 | sccz80 | 8080 | speed | `-O2 --opt-code-speed` | hist-rmw | pass | 23991 | 113941 | 42 | 65 | 1184 | 21.1 | pass |
@@ -372,14 +372,14 @@ Presets come from `compilers.toml` (the z80-bench table). `minsize` and `size` s
 | sccz80 | 8080 | speed | `-O2 --opt-code-speed` | lib-memcpy | pass | 8792 | 12424 | 66 | 22 | 1141 | 70.8 | pass |
 | sccz80 | 8080 | speed | `-O2 --opt-code-speed` | crc32 | pass | 229742 | 1452140 | 309 | 284 | 1503 | 15.8 | pass |
 | sccz80 | 8080 | speed | `-O2 --opt-code-speed` | frame-array | pass | 45488 | 206404 | 103 | 316 | 1435 | 22.0 | pass |
-| sccz80 | 8080 | aggressive | `-O3 --opt-code-speed` | byte-sum | pass | 6998 | 117815 | 69 | 118 | 1237 | 5.9 | pass |
+| sccz80 | 8080 | aggressive | `-O3 --opt-code-speed` | byte-sum | pass | 6998 | 115839 | 69 | 117 | 1236 | 6.0 | pass |
 | sccz80 | 8080 | aggressive | `-O3 --opt-code-speed` | screen-copy | pass | 6240 | 110117 | 112 | 94 | 1213 | 5.7 | pass |
 | sccz80 | 8080 | aggressive | `-O3 --opt-code-speed` | serial-out | pass | 8286 | 79179 | 63 | 71 | 1190 | 10.5 | pass |
 | sccz80 | 8080 | aggressive | `-O3 --opt-code-speed` | isort | pass | 1714569 | 6343373 | 328 | 817 | 2036 | 27.0 | pass |
 | sccz80 | 8080 | aggressive | `-O3 --opt-code-speed` | huffman | pass | 221268 | 1196029 | 193 | 620 | 1997 | 18.5 | pass |
 | sccz80 | 8080 | aggressive | `-O3 --opt-code-speed` | rle | pass | 26486 | 214715 | 88 | 319 | 1696 | 12.3 | pass |
-| sccz80 | 8080 | aggressive | `-O3 --opt-code-speed` | switch-op | pass | 33195 | 224683 | 117 | 273 | 1392 | 14.8 | pass |
-| sccz80 | 8080 | aggressive | `-O3 --opt-code-speed` | indirect | pass | 33195 | 160550 | 117 | 234 | 1370 | 20.7 | pass |
+| sccz80 | 8080 | aggressive | `-O3 --opt-code-speed` | switch-op | pass | 33195 | 145891 | 117 | 281 | 1400 | 22.8 | pass |
+| sccz80 | 8080 | aggressive | `-O3 --opt-code-speed` | indirect | pass | 33195 | 160829 | 117 | 234 | 1370 | 20.6 | pass |
 | sccz80 | 8080 | aggressive | `-O3 --opt-code-speed` | word-div | pass | 149517 | 442049 | 182 | 192 | 1311 | 33.8 | pass |
 | sccz80 | 8080 | aggressive | `-O3 --opt-code-speed` | const-div | pass | 84776 | 236155 | 194 | 185 | 1304 | 35.9 | pass |
 | sccz80 | 8080 | aggressive | `-O3 --opt-code-speed` | hist-rmw | pass | 23991 | 113941 | 42 | 65 | 1184 | 21.1 | pass |
@@ -387,14 +387,14 @@ Presets come from `compilers.toml` (the z80-bench table). `minsize` and `size` s
 | sccz80 | 8080 | aggressive | `-O3 --opt-code-speed` | lib-memcpy | pass | 8792 | 12424 | 66 | 22 | 1141 | 70.8 | pass |
 | sccz80 | 8080 | aggressive | `-O3 --opt-code-speed` | crc32 | pass | 229742 | 1452135 | 309 | 283 | 1502 | 15.8 | pass |
 | sccz80 | 8080 | aggressive | `-O3 --opt-code-speed` | frame-array | pass | 45488 | 206404 | 103 | 316 | 1435 | 22.0 | pass |
-| sccz80 | 8085 | minsize | `-O3` | byte-sum | pass | 6438 | 78461 | 24 | 82 | 1239 | 29.3 | pass |
+| sccz80 | 8085 | minsize | `-O3` | byte-sum | pass | 6438 | 76238 | 24 | 81 | 1238 | 29.6 | pass |
 | sccz80 | 8085 | minsize | `-O3` | screen-copy | pass | 9147 | 75723 | 24 | 62 | 1219 | 38.7 | pass |
 | sccz80 | 8085 | minsize | `-O3` | serial-out | pass | 8860 | 55855 | 16 | 44 | 1201 | 36.4 | pass |
 | sccz80 | 8085 | minsize | `-O3` | isort | pass | 2096479 | 5628110 | 294 | 672 | 1929 | 43.8 | pass |
 | sccz80 | 8085 | minsize | `-O3` | huffman | pass | 206968 | 925858 | 168 | 486 | 1901 | 34.6 | pass |
 | sccz80 | 8085 | minsize | `-O3` | rle | pass | 27317 | 180028 | 81 | 228 | 1643 | 35.5 | pass |
-| sccz80 | 8085 | minsize | `-O3` | switch-op | pass | 29305 | 196525 | 112 | 247 | 1404 | 45.3 | pass |
-| sccz80 | 8085 | minsize | `-O3` | indirect | pass | 29305 | 124235 | 112 | 197 | 1371 | 56.9 | pass |
+| sccz80 | 8085 | minsize | `-O3` | switch-op | pass | 29305 | 196928 | 112 | 248 | 1405 | 45.2 | pass |
+| sccz80 | 8085 | minsize | `-O3` | indirect | pass | 29305 | 124514 | 112 | 197 | 1371 | 56.9 | pass |
 | sccz80 | 8085 | minsize | `-O3` | word-div | pass | 208123 | 360241 | 51 | 121 | 1278 | 42.1 | pass |
 | sccz80 | 8085 | minsize | `-O3` | const-div | pass | 117085 | 185487 | 50 | 116 | 1273 | 43.1 | pass |
 | sccz80 | 8085 | minsize | `-O3` | hist-rmw | pass | 18526 | 70428 | 28 | 51 | 1208 | 54.9 | pass |
@@ -402,14 +402,14 @@ Presets come from `compilers.toml` (the z80-bench table). `minsize` and `size` s
 | sccz80 | 8085 | minsize | `-O3` | lib-memcpy | pass | 12652 | 12796 | 3 | 19 | 1176 | 15.8 | pass |
 | sccz80 | 8085 | minsize | `-O3` | crc32 | pass | 273230 | 1379668 | 88 | 230 | 1487 | 38.3 | pass |
 | sccz80 | 8085 | minsize | `-O3` | frame-array | pass | 44484 | 150606 | 98 | 215 | 1372 | 45.6 | pass |
-| sccz80 | 8085 | size | `-O2` | byte-sum | pass | 6438 | 78461 | 24 | 82 | 1239 | 29.3 | pass |
+| sccz80 | 8085 | size | `-O2` | byte-sum | pass | 6438 | 76238 | 24 | 81 | 1238 | 29.6 | pass |
 | sccz80 | 8085 | size | `-O2` | screen-copy | pass | 9147 | 75723 | 24 | 62 | 1219 | 38.7 | pass |
 | sccz80 | 8085 | size | `-O2` | serial-out | pass | 8860 | 55855 | 16 | 44 | 1201 | 36.4 | pass |
 | sccz80 | 8085 | size | `-O2` | isort | pass | 2096479 | 5628110 | 294 | 672 | 1929 | 43.8 | pass |
 | sccz80 | 8085 | size | `-O2` | huffman | pass | 206968 | 925858 | 168 | 486 | 1901 | 34.6 | pass |
 | sccz80 | 8085 | size | `-O2` | rle | pass | 27317 | 181757 | 81 | 230 | 1645 | 35.2 | pass |
-| sccz80 | 8085 | size | `-O2` | switch-op | pass | 29305 | 196525 | 112 | 247 | 1404 | 45.3 | pass |
-| sccz80 | 8085 | size | `-O2` | indirect | pass | 29305 | 124359 | 112 | 198 | 1372 | 56.6 | pass |
+| sccz80 | 8085 | size | `-O2` | switch-op | pass | 29305 | 196928 | 112 | 248 | 1405 | 45.2 | pass |
+| sccz80 | 8085 | size | `-O2` | indirect | pass | 29305 | 124638 | 112 | 198 | 1372 | 56.6 | pass |
 | sccz80 | 8085 | size | `-O2` | word-div | pass | 208123 | 360241 | 51 | 121 | 1278 | 42.1 | pass |
 | sccz80 | 8085 | size | `-O2` | const-div | pass | 117085 | 185487 | 50 | 116 | 1273 | 43.1 | pass |
 | sccz80 | 8085 | size | `-O2` | hist-rmw | pass | 18526 | 70428 | 28 | 51 | 1208 | 54.9 | pass |
@@ -417,14 +417,14 @@ Presets come from `compilers.toml` (the z80-bench table). `minsize` and `size` s
 | sccz80 | 8085 | size | `-O2` | lib-memcpy | pass | 12652 | 12796 | 3 | 19 | 1176 | 15.8 | pass |
 | sccz80 | 8085 | size | `-O2` | crc32 | pass | 273230 | 1379676 | 88 | 232 | 1489 | 37.9 | pass |
 | sccz80 | 8085 | size | `-O2` | frame-array | pass | 44484 | 150606 | 98 | 215 | 1372 | 45.6 | pass |
-| sccz80 | 8085 | speed | `-O2 --opt-code-speed` | byte-sum | pass | 6979 | 78461 | 64 | 82 | 1239 | 8.9 | pass |
+| sccz80 | 8085 | speed | `-O2 --opt-code-speed` | byte-sum | pass | 6979 | 76238 | 64 | 81 | 1238 | 9.2 | pass |
 | sccz80 | 8085 | speed | `-O2 --opt-code-speed` | screen-copy | pass | 5929 | 75723 | 96 | 62 | 1219 | 7.8 | pass |
 | sccz80 | 8085 | speed | `-O2 --opt-code-speed` | serial-out | pass | 8036 | 55855 | 63 | 44 | 1201 | 14.4 | pass |
 | sccz80 | 8085 | speed | `-O2 --opt-code-speed` | isort | pass | 1682834 | 5628110 | 331 | 672 | 1929 | 29.9 | pass |
 | sccz80 | 8085 | speed | `-O2 --opt-code-speed` | huffman | pass | 206912 | 924514 | 188 | 484 | 1899 | 22.4 | pass |
 | sccz80 | 8085 | speed | `-O2 --opt-code-speed` | rle | pass | 25487 | 175380 | 83 | 234 | 1649 | 14.5 | pass |
-| sccz80 | 8085 | speed | `-O2 --opt-code-speed` | switch-op | pass | 29305 | 196525 | 112 | 247 | 1404 | 14.9 | pass |
-| sccz80 | 8085 | speed | `-O2 --opt-code-speed` | indirect | pass | 29305 | 124235 | 112 | 197 | 1371 | 23.6 | pass |
+| sccz80 | 8085 | speed | `-O2 --opt-code-speed` | switch-op | pass | 29305 | 115127 | 112 | 255 | 1412 | 25.5 | pass |
+| sccz80 | 8085 | speed | `-O2 --opt-code-speed` | indirect | pass | 29305 | 124514 | 112 | 197 | 1371 | 23.5 | pass |
 | sccz80 | 8085 | speed | `-O2 --opt-code-speed` | word-div | pass | 144891 | 360241 | 177 | 121 | 1278 | 40.2 | pass |
 | sccz80 | 8085 | speed | `-O2 --opt-code-speed` | const-div | pass | 81661 | 185487 | 189 | 116 | 1273 | 44.0 | pass |
 | sccz80 | 8085 | speed | `-O2 --opt-code-speed` | hist-rmw | pass | 24225 | 70428 | 37 | 51 | 1208 | 34.4 | pass |
@@ -432,14 +432,14 @@ Presets come from `compilers.toml` (the z80-bench table). `minsize` and `size` s
 | sccz80 | 8085 | speed | `-O2 --opt-code-speed` | lib-memcpy | pass | 7301 | 12796 | 58 | 19 | 1176 | 57.1 | pass |
 | sccz80 | 8085 | speed | `-O2 --opt-code-speed` | crc32 | pass | 201106 | 1379672 | 304 | 231 | 1488 | 14.6 | pass |
 | sccz80 | 8085 | speed | `-O2 --opt-code-speed` | frame-array | pass | 44484 | 150606 | 98 | 215 | 1372 | 29.5 | pass |
-| sccz80 | 8085 | aggressive | `-O3 --opt-code-speed` | byte-sum | pass | 6979 | 78461 | 64 | 82 | 1239 | 8.9 | pass |
+| sccz80 | 8085 | aggressive | `-O3 --opt-code-speed` | byte-sum | pass | 6979 | 76238 | 64 | 81 | 1238 | 9.2 | pass |
 | sccz80 | 8085 | aggressive | `-O3 --opt-code-speed` | screen-copy | pass | 5929 | 75723 | 96 | 62 | 1219 | 7.8 | pass |
 | sccz80 | 8085 | aggressive | `-O3 --opt-code-speed` | serial-out | pass | 8036 | 55855 | 63 | 44 | 1201 | 14.4 | pass |
 | sccz80 | 8085 | aggressive | `-O3 --opt-code-speed` | isort | pass | 1682834 | 5628110 | 331 | 672 | 1929 | 29.9 | pass |
 | sccz80 | 8085 | aggressive | `-O3 --opt-code-speed` | huffman | pass | 206912 | 924514 | 188 | 484 | 1899 | 22.4 | pass |
 | sccz80 | 8085 | aggressive | `-O3 --opt-code-speed` | rle | pass | 25487 | 173651 | 83 | 232 | 1647 | 14.7 | pass |
-| sccz80 | 8085 | aggressive | `-O3 --opt-code-speed` | switch-op | pass | 29305 | 196525 | 112 | 247 | 1404 | 14.9 | pass |
-| sccz80 | 8085 | aggressive | `-O3 --opt-code-speed` | indirect | pass | 29305 | 124235 | 112 | 197 | 1371 | 23.6 | pass |
+| sccz80 | 8085 | aggressive | `-O3 --opt-code-speed` | switch-op | pass | 29305 | 115127 | 112 | 255 | 1412 | 25.5 | pass |
+| sccz80 | 8085 | aggressive | `-O3 --opt-code-speed` | indirect | pass | 29305 | 124514 | 112 | 197 | 1371 | 23.5 | pass |
 | sccz80 | 8085 | aggressive | `-O3 --opt-code-speed` | word-div | pass | 144891 | 360241 | 177 | 121 | 1278 | 40.2 | pass |
 | sccz80 | 8085 | aggressive | `-O3 --opt-code-speed` | const-div | pass | 81661 | 185487 | 189 | 116 | 1273 | 44.0 | pass |
 | sccz80 | 8085 | aggressive | `-O3 --opt-code-speed` | hist-rmw | pass | 24225 | 70428 | 37 | 51 | 1208 | 34.4 | pass |
@@ -447,14 +447,14 @@ Presets come from `compilers.toml` (the z80-bench table). `minsize` and `size` s
 | sccz80 | 8085 | aggressive | `-O3 --opt-code-speed` | lib-memcpy | pass | 7301 | 12796 | 58 | 19 | 1176 | 57.1 | pass |
 | sccz80 | 8085 | aggressive | `-O3 --opt-code-speed` | crc32 | pass | 201106 | 1379668 | 304 | 230 | 1487 | 14.6 | pass |
 | sccz80 | 8085 | aggressive | `-O3 --opt-code-speed` | frame-array | pass | 44484 | 150606 | 98 | 215 | 1372 | 29.5 | pass |
-| sccz80 | sm83 | minsize | `-O3` | byte-sum | pass | 6276 | 85564 | 26 | 91 | 1325 | 28.6 | pass |
+| sccz80 | sm83 | minsize | `-O3` | byte-sum | pass | 6276 | 83588 | 26 | 90 | 1324 | 28.9 | pass |
 | sccz80 | sm83 | minsize | `-O3` | screen-copy | pass | 9224 | 108288 | 24 | 70 | 1304 | 34.3 | pass |
 | sccz80 | sm83 | minsize | `-O3` | serial-out | pass | 8168 | 79464 | 16 | 46 | 1280 | 34.8 | pass |
 | sccz80 | sm83 | minsize | `-O3` | isort | pass | 2235336 | 7429944 | 281 | 733 | 2067 | 38.3 | pass |
 | sccz80 | sm83 | minsize | `-O3` | huffman | pass | 241200 | 1249764 | 197 | 527 | 2019 | 37.4 | pass |
 | sccz80 | sm83 | minsize | `-O3` | rle | pass | 26672 | 310724 | 77 | 283 | 1775 | 27.2 | pass |
-| sccz80 | sm83 | minsize | `-O3` | switch-op | pass | 28492 | 269308 | 97 | 237 | 1471 | 40.9 | pass |
-| sccz80 | sm83 | minsize | `-O3` | indirect | pass | 28492 | 161484 | 97 | 224 | 1475 | 43.3 | pass |
+| sccz80 | sm83 | minsize | `-O3` | switch-op | pass | 28492 | 269060 | 97 | 236 | 1470 | 41.1 | pass |
+| sccz80 | sm83 | minsize | `-O3` | indirect | pass | 28492 | 161236 | 97 | 223 | 1474 | 43.5 | pass |
 | sccz80 | sm83 | minsize | `-O3` | word-div | pass | 184520 | 431968 | 51 | 141 | 1375 | 36.2 | pass |
 | sccz80 | sm83 | minsize | `-O3` | const-div | pass | 113012 | 275964 | 51 | 143 | 1377 | 35.7 | pass |
 | sccz80 | sm83 | minsize | `-O3` | hist-rmw | pass | 21080 | 100212 | 30 | 58 | 1292 | 51.7 | pass |
@@ -462,14 +462,14 @@ Presets come from `compilers.toml` (the z80-bench table). `minsize` and `size` s
 | sccz80 | sm83 | minsize | `-O3` | lib-memcpy | pass | 14244 | 14472 | 3 | 25 | 1259 | 12.0 | pass |
 | sccz80 | sm83 | minsize | `-O3` | crc32 | pass | 257676 | 1162660 | 96 | 244 | 1570 | 39.3 | pass |
 | sccz80 | sm83 | minsize | `-O3` | frame-array | pass | 45564 | 200208 | 87 | 246 | 1480 | 35.4 | pass |
-| sccz80 | sm83 | size | `-O2` | byte-sum | pass | 6276 | 85476 | 26 | 89 | 1323 | 29.2 | pass |
+| sccz80 | sm83 | size | `-O2` | byte-sum | pass | 6276 | 83500 | 26 | 88 | 1322 | 29.5 | pass |
 | sccz80 | sm83 | size | `-O2` | screen-copy | pass | 9224 | 88396 | 24 | 66 | 1300 | 36.4 | pass |
 | sccz80 | sm83 | size | `-O2` | serial-out | pass | 8168 | 59624 | 16 | 43 | 1277 | 37.2 | pass |
 | sccz80 | sm83 | size | `-O2` | isort | pass | 2235336 | 7361856 | 281 | 704 | 2038 | 39.9 | pass |
 | sccz80 | sm83 | size | `-O2` | huffman | pass | 241200 | 1146968 | 197 | 518 | 2010 | 38.0 | pass |
 | sccz80 | sm83 | size | `-O2` | rle | pass | 26672 | 235536 | 77 | 272 | 1764 | 28.3 | pass |
-| sccz80 | sm83 | size | `-O2` | switch-op | pass | 28492 | 251452 | 97 | 236 | 1470 | 41.1 | pass |
-| sccz80 | sm83 | size | `-O2` | indirect | pass | 28492 | 141644 | 97 | 221 | 1472 | 43.9 | pass |
+| sccz80 | sm83 | size | `-O2` | switch-op | pass | 28492 | 251204 | 97 | 235 | 1469 | 41.3 | pass |
+| sccz80 | sm83 | size | `-O2` | indirect | pass | 28492 | 141396 | 97 | 220 | 1471 | 44.1 | pass |
 | sccz80 | sm83 | size | `-O2` | word-div | pass | 184520 | 424860 | 51 | 135 | 1369 | 37.8 | pass |
 | sccz80 | sm83 | size | `-O2` | const-div | pass | 113012 | 246304 | 51 | 137 | 1371 | 37.2 | pass |
 | sccz80 | sm83 | size | `-O2` | hist-rmw | pass | 21080 | 80372 | 30 | 55 | 1289 | 54.5 | pass |
@@ -477,14 +477,14 @@ Presets come from `compilers.toml` (the z80-bench table). `minsize` and `size` s
 | sccz80 | sm83 | size | `-O2` | lib-memcpy | pass | 14244 | 14420 | 3 | 24 | 1258 | 12.5 | pass |
 | sccz80 | sm83 | size | `-O2` | crc32 | pass | 257676 | 1162424 | 96 | 241 | 1567 | 39.8 | pass |
 | sccz80 | sm83 | size | `-O2` | frame-array | pass | 45564 | 190872 | 87 | 237 | 1471 | 36.7 | pass |
-| sccz80 | sm83 | speed | `-O2 --opt-code-speed` | byte-sum | pass | 4696 | 85476 | 102 | 89 | 1323 | 5.5 | pass |
+| sccz80 | sm83 | speed | `-O2 --opt-code-speed` | byte-sum | pass | 4696 | 83500 | 102 | 88 | 1322 | 5.6 | pass |
 | sccz80 | sm83 | speed | `-O2 --opt-code-speed` | screen-copy | pass | 6844 | 88396 | 92 | 66 | 1300 | 7.7 | pass |
 | sccz80 | sm83 | speed | `-O2 --opt-code-speed` | serial-out | pass | 6080 | 59624 | 77 | 43 | 1277 | 10.2 | pass |
 | sccz80 | sm83 | speed | `-O2 --opt-code-speed` | isort | pass | 1888728 | 7360788 | 315 | 702 | 2036 | 25.7 | pass |
 | sccz80 | sm83 | speed | `-O2 --opt-code-speed` | huffman | pass | 241184 | 1082048 | 217 | 552 | 2044 | 22.3 | pass |
 | sccz80 | sm83 | speed | `-O2 --opt-code-speed` | rle | pass | 25208 | 244504 | 79 | 296 | 1788 | 10.3 | pass |
-| sccz80 | sm83 | speed | `-O2 --opt-code-speed` | switch-op | pass | 28492 | 251452 | 97 | 236 | 1470 | 11.3 | pass |
-| sccz80 | sm83 | speed | `-O2 --opt-code-speed` | indirect | pass | 28492 | 141644 | 97 | 221 | 1472 | 20.1 | pass |
+| sccz80 | sm83 | speed | `-O2 --opt-code-speed` | switch-op | pass | 28492 | 142388 | 97 | 242 | 1476 | 20.0 | pass |
+| sccz80 | sm83 | speed | `-O2 --opt-code-speed` | indirect | pass | 28492 | 141396 | 97 | 220 | 1471 | 20.2 | pass |
 | sccz80 | sm83 | speed | `-O2 --opt-code-speed` | word-div | pass | 131172 | 424856 | 168 | 134 | 1368 | 30.9 | pass |
 | sccz80 | sm83 | speed | `-O2 --opt-code-speed` | const-div | pass | 82020 | 264508 | 181 | 156 | 1390 | 31.0 | pass |
 | sccz80 | sm83 | speed | `-O2 --opt-code-speed` | hist-rmw | pass | 22116 | 80372 | 57 | 55 | 1289 | 27.5 | pass |
@@ -492,14 +492,14 @@ Presets come from `compilers.toml` (the z80-bench table). `minsize` and `size` s
 | sccz80 | sm83 | speed | `-O2 --opt-code-speed` | lib-memcpy | pass | 7164 | 14420 | 67 | 24 | 1258 | 49.7 | pass |
 | sccz80 | sm83 | speed | `-O2 --opt-code-speed` | crc32 | pass | 176660 | 1162420 | 271 | 240 | 1566 | 15.2 | pass |
 | sccz80 | sm83 | speed | `-O2 --opt-code-speed` | frame-array | pass | 45564 | 211484 | 87 | 242 | 1476 | 21.5 | pass |
-| sccz80 | sm83 | aggressive | `-O3 --opt-code-speed` | byte-sum | pass | 4696 | 85620 | 102 | 100 | 1334 | 5.5 | pass |
+| sccz80 | sm83 | aggressive | `-O3 --opt-code-speed` | byte-sum | pass | 4696 | 83644 | 102 | 99 | 1333 | 5.6 | pass |
 | sccz80 | sm83 | aggressive | `-O3 --opt-code-speed` | screen-copy | pass | 6844 | 88396 | 92 | 66 | 1300 | 7.7 | pass |
 | sccz80 | sm83 | aggressive | `-O3 --opt-code-speed` | serial-out | pass | 6080 | 59624 | 77 | 43 | 1277 | 10.2 | pass |
 | sccz80 | sm83 | aggressive | `-O3 --opt-code-speed` | isort | pass | 1888728 | 7369760 | 315 | 709 | 2043 | 25.6 | pass |
 | sccz80 | sm83 | aggressive | `-O3 --opt-code-speed` | huffman | pass | 241184 | 1082068 | 217 | 552 | 2044 | 22.3 | pass |
 | sccz80 | sm83 | aggressive | `-O3 --opt-code-speed` | rle | pass | 25208 | 242528 | 79 | 294 | 1786 | 10.4 | pass |
-| sccz80 | sm83 | aggressive | `-O3 --opt-code-speed` | switch-op | pass | 28492 | 251452 | 97 | 236 | 1470 | 11.3 | pass |
-| sccz80 | sm83 | aggressive | `-O3 --opt-code-speed` | indirect | pass | 28492 | 141644 | 97 | 221 | 1472 | 20.1 | pass |
+| sccz80 | sm83 | aggressive | `-O3 --opt-code-speed` | switch-op | pass | 28492 | 142388 | 97 | 242 | 1476 | 20.0 | pass |
+| sccz80 | sm83 | aggressive | `-O3 --opt-code-speed` | indirect | pass | 28492 | 141396 | 97 | 220 | 1471 | 20.2 | pass |
 | sccz80 | sm83 | aggressive | `-O3 --opt-code-speed` | word-div | pass | 131172 | 431916 | 168 | 147 | 1381 | 30.4 | pass |
 | sccz80 | sm83 | aggressive | `-O3 --opt-code-speed` | const-div | pass | 82020 | 268096 | 181 | 169 | 1403 | 30.6 | pass |
 | sccz80 | sm83 | aggressive | `-O3 --opt-code-speed` | hist-rmw | pass | 22116 | 80372 | 57 | 55 | 1289 | 27.5 | pass |
@@ -1115,13 +1115,13 @@ Geometric mean of the task scores for the speed preset and the size preset, 15 t
 | llvm-z80 | z80 | size | 63.5 | lowest crc32 32.8 |
 | llvm-z80 | z80 | speed | 45.4 | lowest rle 17.7 |
 | sccz80 | 8080 | size | 38.0 | lowest lib-memcpy 17.6 |
-| sccz80 | 8080 | speed | 17.4 | lowest screen-copy 5.7 |
+| sccz80 | 8080 | speed | 18.0 | lowest screen-copy 5.7 |
 | sccz80 | 8085 | size | 39.8 | lowest lib-memcpy 15.8 |
-| sccz80 | 8085 | speed | 21.2 | lowest screen-copy 7.8 |
+| sccz80 | 8085 | speed | 22.0 | lowest screen-copy 7.8 |
 | sccz80 | sm83 | size | 36.5 | lowest lib-memcpy 12.5 |
-| sccz80 | sm83 | speed | 17.3 | lowest byte-sum 5.5 |
+| sccz80 | sm83 | speed | 18.0 | lowest byte-sum 5.6 |
 | sccz80 | z80 | size | 35.1 | lowest lib-memcpy 17.6 |
-| sccz80 | z80 | speed | 16.3 | lowest screen-copy 4.8 |
+| sccz80 | z80 | speed | 16.7 | lowest screen-copy 4.8 |
 | sdcc | z80 | size | 41.3 | lowest lib-memcpy 13.0 |
 | sdcc | z80 | speed | 32.7 | lowest screen-copy 11.7 |
 | uc80 | z80 | size | 35.6 | lowest lib-memcpy 7.9 |
@@ -1138,16 +1138,16 @@ Geometric mean of the task scores for the speed preset and the size preset, 15 t
 | 80cc | sm83 | 39.9 |
 | 80cc | z80 | 41.1 |
 | llvm-z80 | z80 | 53.7 |
-| sccz80 | 8080 | 25.7 |
-| sccz80 | 8085 | 29.0 |
-| sccz80 | sm83 | 25.1 |
-| sccz80 | z80 | 23.9 |
+| sccz80 | 8080 | 26.1 |
+| sccz80 | 8085 | 29.6 |
+| sccz80 | sm83 | 25.7 |
+| sccz80 | z80 | 24.2 |
 | sdcc | z80 | 36.7 |
 | uc80 | z80 | 32.2 |
 | zsdcc | sm83 | 37.7 |
 | zsdcc | z80 | 39.4 |
 
-80cc switch-op and word-div pass on every CPU and preset in this run (32 cells). Both tasks are in the slice index, so those scores are counted. The numbers use the fixed compiler from https://github.com/z88dk/z88dk/pull/3418 branch fm/80cc-jt-wordpr commit 954628436c (`80cc - z80 family Crosscompiler   Version: 27900-9e4211b85c-20261219 / (C) 1980-2026 Cain, Van Zandt, Hendrix, Yorston, z88dk`). That commit sits on the live-pointer fix and the IX/IY overlapping-home extension. Before those fixes both tasks were 80cc miscompilations, not harness faults: sccz80 shares the smallc ABI, the harness and the vendored helpers. In word-div the exit block stored the accumulator low byte through BC after the loop, where BC held the source end pointer, so `dst[0]` kept its complement prefill (seed `0x1357` left 199 there, the prefill value) while `dst[1]` got the accumulator high byte. In switch-op the jump-table arms read the accumulator through HL after HL had been loaded with the arm address (`dec hl` / `ld a,(hl)`), reading the byte before the arm instead of the accumulator slot. The same compiler includes the serial-out repair: measuring an inlined function's optimised cost cloned the body and freed that clone with `ir_func_free`, which released a `PortInfo` shared with the original, and the passes that follow read that port. serial-out (`__sfr`) hit the use-after-free. The clone is freed with `ir_free_cloned_func`, which leaves the shared port in place.
+80cc switch-op and word-div pass on every CPU and preset in this run (32 cells). Both tasks are in the slice index, so those scores are counted. The numbers use the fixed compiler from https://github.com/z88dk/z88dk/pull/3418 branch fm/80cc-jt-wordpr commit 954628436c (`80cc - z80 family Crosscompiler   Version: 27908-1637d2f16b-20261219 / (C) 1980-2026 Cain, Van Zandt, Hendrix, Yorston, z88dk`). That commit sits on the live-pointer fix and the IX/IY overlapping-home extension. Before those fixes both tasks were 80cc miscompilations, not harness faults: sccz80 shares the smallc ABI, the harness and the vendored helpers. In word-div the exit block stored the accumulator low byte through BC after the loop, where BC held the source end pointer, so `dst[0]` kept its complement prefill (seed `0x1357` left 199 there, the prefill value) while `dst[1]` got the accumulator high byte. In switch-op the jump-table arms read the accumulator through HL after HL had been loaded with the arm address (`dec hl` / `ld a,(hl)`), reading the byte before the arm instead of the accumulator slot. The same compiler includes the serial-out repair: measuring an inlined function's optimised cost cloned the body and freed that clone with `ir_func_free`, which released a `PortInfo` shared with the original, and the passes that follow read that port. serial-out (`__sfr`) hit the use-after-free. The clone is freed with `ir_free_cloned_func`, which leaves the shared port in place.
 
 ## Broken run
 
