@@ -259,7 +259,7 @@ each Y store, and both sort probes load that byte.
 
 Before these three tasks the committed report had 128 measured cells,
 24 absent rows and 152 compiler-table rows. Absent rows are missing
-compilers and CPUs, so they stay 24. The prove printout is the count
+compilers and CPUs. The prove printout is the count
 for this tree.
 
 ## CPUs
@@ -342,6 +342,8 @@ tools/z88dk-host.commit
                       z88dk commit those host tools are built from
 tools/setup-z88dk.sh  docker zcc shim
 tools/stamps.py       compare compiler stamps with the data branch
+tools/publish-daily.sh
+                      wiki, then the master report, then data stamps
 scripts/make_wiki.py  wiki Optshape.md from REPORT.md
 wiki/Optshape.template.md
                       page template for that generator
@@ -368,26 +370,47 @@ ticks pin `c16b712625c3379b168409a3eb003220b2a7563b` (2026-10-09) was
 
 `tools/stamps.py` records the image digest, the in-image `zcc` version,
 the llvm-z80 version and commit, the SDCC trunk SHA, the uc80, um80,
-uc_core and upeepz80 versions, the host-tool pin, and this repo's HEAD.
-It compares that file with `optshape/versions.json` on the `data`
-branch. When the stamps and HEAD match and `force` is not set, the
-action skips the prove and does not publish.
+uc_core and upeepz80 versions, the host-tool pin, and `ext-commit`.
+`ext-commit` is the newest commit not authored by `github-actions[bot]`.
+The publish step commits the report as that bot. A stamp of the bot
+commit would make the next scheduled run prove again, write another
+bot commit, and never stop. The checkout is depth 1, so the stamp walk
+deepens a shallow history until a non-bot commit is present. GitHub does
+not start a workflow from a `GITHUB_TOKEN` push. This workflow is
+schedule and `workflow_dispatch`, not push, so that rule is only a
+backstop. The author exclusion is what stops the loop. The action
+compares the file with `optshape/versions.json` on the `data` branch.
+When the stamps match and `force` is not set, it skips the prove and
+does not publish.
 
 A changed or forced run is `make -C misc/optshape prove` with
 `OPTSHAPE_SDCC` pointing at the trunk `sdcc`. A non-zero prove
-publishes nothing. On success the action commits `versions.json`,
-`REPORT.md` and both SVGs on the `data` branch, and pushes a generated
-wiki page. `scripts/make_wiki.py` renders `Optshape.md` from
+publishes nothing. On success `tools/publish-daily.sh` publishes in
+three steps. The wiki push is first: a refused wiki token must not
+record stamps. `scripts/make_wiki.py` renders `Optshape.md` from
 `wiki/Optshape.template.md`. The wiki copy of `optshape.svg` is named
-`optshape-web.svg`.
+`optshape-web.svg`. Next, when the workflow ref is
+`refs/heads/master`, it commits `REPORT.md` and both SVGs on `master`
+as `github-actions[bot]` and pushes `HEAD:master`. The message is
+`optshape: refresh report and diagrams (<date>; <short stamps>)`.
+A dispatch from any other ref skips that commit, so it cannot
+overwrite `master`. This `README.md` and the root `README.md` are
+hand-written. That commit does not rewrite them. Last, it commits
+`versions.json`, `REPORT.md` and both SVGs on the `data` branch and
+pushes that branch. A failure before the data push leaves the stamps
+unrecorded, and the next run proves again. Data stamps are recorded
+only on a master-ref run, after the wiki and repository pushes succeed.
+A non-master dispatch still publishes the wiki and does not record
+stamps.
 
-The action uses the built-in `GITHUB_TOKEN` with `contents: write`. It
-does not use an organisation secret, a personal access token, or a
-GitHub App. Two limits are known. The wiki push with that token has not
-been tried yet: the first `workflow_dispatch` with `force` on master,
-after this workflow is on master, is that smoke test. If the token is
-refused, the run fails and names the fallback (a fine-grained PAT for
-this repo, or publishing only the data branch) instead of skipping the
-publish. A day with unchanged compilers and an unchanged HEAD skips the
-prove and leaves the wiki as it is. A checksum failure still publishes,
-with a score of 0, and the commit message counts those cells.
+The action uses the built-in `GITHUB_TOKEN` with `contents: write`.
+`actions/checkout` persists that token in the local git config
+(`persist-credentials` defaults to true). The master push uses it.
+The action does not use an organisation secret, a personal access
+token, or a GitHub App. If the wiki token is refused, the run fails
+and names the fallback (a fine-grained PAT for this repo, or publishing
+only the data branch) instead of skipping the publish. A day with
+unchanged compilers and an unchanged non-bot commit skips the prove
+and leaves the wiki and the repository report as they are. A checksum
+failure still publishes, with a score of 0. The wiki and data commit
+messages count those cells.
