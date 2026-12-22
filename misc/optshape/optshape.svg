@@ -130,21 +130,21 @@
 <circle cx="167.3" cy="293.6" r="2.2" fill="#bf8700"/>
 <circle cx="273.3" cy="307.0" r="2.2" fill="#bf8700"/>
 <circle cx="273.8" cy="258.7" r="2.2" fill="#bf8700"/>
-<polygon points="310.0,317.4 315.9,326.8 319.4,331.6 387.2,314.9 383.1,347.7 334.9,354.4 346.4,390.1 316.8,372.1 296.2,405.1 274.5,388.9 253.8,372.5 274.6,343.7 174.3,295.9 289.7,294.4" fill="#0a7ea4" fill-opacity="0.06" stroke="#0a7ea4" stroke-width="1.8" stroke-linejoin="round"/>
+<polygon points="310.0,317.4 315.9,326.8 319.4,331.6 387.3,314.9 383.2,347.7 335.5,354.7 346.4,390.1 316.8,372.1 296.2,405.1 272.2,392.1 253.8,372.5 274.6,343.7 174.3,295.9 287.1,288.6" fill="#0a7ea4" fill-opacity="0.06" stroke="#0a7ea4" stroke-width="1.8" stroke-linejoin="round"/>
 <circle cx="310.0" cy="317.4" r="2.2" fill="#0a7ea4"/>
 <circle cx="315.9" cy="326.8" r="2.2" fill="#0a7ea4"/>
 <circle cx="319.4" cy="331.6" r="2.2" fill="#0a7ea4"/>
-<circle cx="387.2" cy="314.9" r="2.2" fill="#0a7ea4"/>
-<circle cx="383.1" cy="347.7" r="2.2" fill="#0a7ea4"/>
-<circle cx="334.9" cy="354.4" r="2.2" fill="#0a7ea4"/>
+<circle cx="387.3" cy="314.9" r="2.2" fill="#0a7ea4"/>
+<circle cx="383.2" cy="347.7" r="2.2" fill="#0a7ea4"/>
+<circle cx="335.5" cy="354.7" r="2.2" fill="#0a7ea4"/>
 <circle cx="346.4" cy="390.1" r="2.2" fill="#0a7ea4"/>
 <circle cx="316.8" cy="372.1" r="2.2" fill="#0a7ea4"/>
 <circle cx="296.2" cy="405.1" r="2.2" fill="#0a7ea4"/>
-<circle cx="274.5" cy="388.9" r="2.2" fill="#0a7ea4"/>
+<circle cx="272.2" cy="392.1" r="2.2" fill="#0a7ea4"/>
 <circle cx="253.8" cy="372.5" r="2.2" fill="#0a7ea4"/>
 <circle cx="274.6" cy="343.7" r="2.2" fill="#0a7ea4"/>
 <circle cx="174.3" cy="295.9" r="2.2" fill="#0a7ea4"/>
-<circle cx="289.7" cy="294.4" r="2.2" fill="#0a7ea4"/>
+<circle cx="287.1" cy="288.6" r="2.2" fill="#0a7ea4"/>
 <text x="910" y="154" text-anchor="middle" font-size="16" font-weight="bold" fill="#1c1c1c">8080 — speed preset</text>
 <polygon points="910.0,302.5 925.3,305.7 937.9,314.9 945.7,328.4 947.3,343.9 942.5,358.8 932.0,370.3 917.8,376.7 902.2,376.7 888.0,370.3 877.5,358.8 872.7,343.9 874.3,328.4 882.1,314.9 894.7,305.7" fill="none" stroke="#e4e4e4" stroke-width="1"/>
 <polygon points="910.0,265.0 940.5,271.5 965.7,289.8 981.3,316.8 984.6,347.8 975.0,377.5 954.1,400.7 925.6,413.4 894.4,413.4 865.9,400.7 845.0,377.5 835.4,347.8 838.7,316.8 854.3,289.8 879.5,271.5" fill="none" stroke="#e4e4e4" stroke-width="1"/>

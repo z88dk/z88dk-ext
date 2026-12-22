@@ -25,18 +25,18 @@ The second seed, `0xACE1`, is the same image with a different patched word and i
 
 ## Tools
 
-- `zcc`: Options: / zcc - Frontend for the z88dk Cross-C Compiler - v27908-1637d2f16b-20261219
+- `zcc`: Options: / zcc - Frontend for the z88dk Cross-C Compiler - v27946-f0aa676f0c-20261222
 - `z88dk-z80asm`: Z80 Macro Assembler 27868-e6a7463ff6-20261218 / (c) InterLogic 1993-2009, Paulo Custodio 2011-2026
 - `z88dk-ticks`: z88dk-ticks is derived from a silent Z80 emulator by Antonio Villena (v0.14c beta) / z88dk-ticks [-x <file>] [-pc X] [-start X] [-end X] [-counter X] <input_file>
-- `sccz80`: Small-C/Plus - z80 Crosscompiler   Version: 27908-1637d2f16b-20261219 / (C) 1980-2026 Cain, Van Zandt, Hendrix, Yorston, z88dk
-- `80cc`: 80cc - z80 family Crosscompiler   Version: 27908-1637d2f16b-20261219 / (C) 1980-2026 Cain, Van Zandt, Hendrix, Yorston, z88dk
-- `zsdcc`: ZSDCC IS A MODIFICATION OF SDCC FOR Z88DK / Build: 4.6.0 #16639 (Linux) pr3093 Dec 19 2026
-- `sdcc`: SDCC : z80/sm83 TD- 4.6.7 #17613 (Linux) / published under GNU General Public License (GPL)
+- `sccz80`: Small-C/Plus - z80 Crosscompiler   Version: 27946-f0aa676f0c-20261222 / (C) 1980-2026 Cain, Van Zandt, Hendrix, Yorston, z88dk
+- `80cc`: 80cc - z80 family Crosscompiler   Version: 27946-f0aa676f0c-20261222 / (C) 1980-2026 Cain, Van Zandt, Hendrix, Yorston, z88dk
+- `zsdcc`: ZSDCC IS A MODIFICATION OF SDCC FOR Z88DK / Build: 4.6.0 #16639 (Linux) pr3093 Dec 22 2026
+- `sdcc`: SDCC : z80/sm83 TD- 4.6.7 #17626 (Linux) / published under GNU General Public License (GPL)
 - `llvm-z80`: clang version 24.0.0git (https://github.com/llvm-z80/llvm-z80 b4f8bfaeaae49e0467e7ae942b4302a8c0b0d640) / Target: unknown
-- `uc80`: uc80 0.14.0, uc_core 0.6.0, upeepz80 0.2.8, um80 0.4.4 / PyPI wheel uc80-0.14.0-py3-none-any.whl
+- `uc80`: uc80 0.15.0, uc_core 0.6.1, upeepz80 0.2.8, um80 0.4.4 / PyPI wheel uc80-0.15.0-py3-none-any.whl
 
 Reference revision: sha256 `797f1ab707e5b9204d6ad57f951394624ff57e12f4d8fc2b196263da0f16ada4` of `src/ref`.
-Worktree HEAD while this file was generated: `376909b16769470b14940e16e5ba6316247be9d6`.
+Worktree HEAD while this file was generated: `0c689511e34caa8d33e46abcfdcae52b91c43f9e`.
 When this report is committed together with those sources, that HEAD is the parent of the adding commit. The digest is the revision the table uses.
 Published seed `0x1357` gives n = 247. Deletion seed `0xACE1` gives n = 225. Both are in 64..256.
 Score is `100 * reference / measured`, rounded half up to one decimal. A checksum miss or a counter hit scores 0. A correct result better than the reference is an oracle fault and is not published as a score above 100. The budget is the fair speed class. Beating the speed reference inside `max(4 * size_reference_bytes, size_reference_bytes + 64)` means the reference is not optimum, and that stays an oracle fault. A speed-goal cell (the speed or aggressive preset) whose checksum passed, whose ticks are strictly under the speed reference, and whose kernel bytes exceed that budget bought the win with code or data the reference is not allowed to use. That cell is an oracle exception: ticks and kernel bytes are reported, the score is empty, the prove does not fail, and the cell is left out of the slice index. A missing score is not treated as 0. A size-goal cell smaller than its reference stays an oracle fault.
@@ -1049,36 +1049,36 @@ Presets come from `compilers.toml` (the z80-bench table). `minsize` and `size` s
 | uc80 | z80 | size | `--opt-code-size` | lib-memcpy | pass | 5496 | 5748 | 3 | 38 | 1226 | 7.9 | pass |
 | uc80 | z80 | size | `--opt-code-size` | crc32 | pass | 191433 | 507264 | 85 | 241 | 1510 | 35.3 | pass |
 | uc80 | z80 | size | `--opt-code-size` | frame-array | pass | 31671 | 95025 | 84 | 186 | 1395 | 45.2 | pass |
-| uc80 | z80 | speed | `--opt-code-speed` | byte-sum | pass | 6747 | 44815 | 63 | 74 | 1265 | 15.1 | pass |
+| uc80 | z80 | speed | `--opt-code-speed` | byte-sum | pass | 6747 | 44813 | 63 | 73 | 1264 | 15.1 | pass |
 | uc80 | z80 | speed | `--opt-code-speed` | screen-copy | pass | 5462 | 56650 | 26 | 76 | 1268 | 9.6 | pass |
-| uc80 | z80 | speed | `--opt-code-speed` | serial-out | pass | 4707 | 56232 | 79 | 87 | 1275 | 8.4 | pass |
-| uc80 | z80 | speed | `--opt-code-speed` | isort | pass | 1699002 | 3142967 | 333 | 475 | 1784 | 54.1 | pass |
-| uc80 | z80 | speed | `--opt-code-speed` | huffman | pass | 207080 | 422491 | 176 | 344 | 1534 | 49.0 | pass |
-| uc80 | z80 | speed | `--opt-code-speed` | rle | pass | 26148 | 136096 | 87 | 208 | 1654 | 19.2 | pass |
-| uc80 | z80 | speed | `--opt-code-speed` | switch-op | pass | 30736 | 74433 | 100 | 171 | 1363 | 41.3 | pass |
-| uc80 | z80 | speed | `--opt-code-speed` | indirect | pass | 30736 | 140125 | 100 | 316 | 1505 | 21.9 | pass |
-| uc80 | z80 | speed | `--opt-code-speed` | word-div | pass | 155930 | 351292 | 166 | 115 | 1309 | 44.4 | pass |
-| uc80 | z80 | speed | `--opt-code-speed` | const-div | pass | 85409 | 211840 | 181 | 143 | 1337 | 40.3 | pass |
+| uc80 | z80 | speed | `--opt-code-speed` | serial-out | pass | 4707 | 56194 | 79 | 81 | 1269 | 8.4 | pass |
+| uc80 | z80 | speed | `--opt-code-speed` | isort | pass | 1699002 | 3134034 | 333 | 465 | 1774 | 54.2 | pass |
+| uc80 | z80 | speed | `--opt-code-speed` | huffman | pass | 207080 | 421491 | 176 | 338 | 1528 | 49.1 | pass |
+| uc80 | z80 | speed | `--opt-code-speed` | rle | pass | 26148 | 133555 | 87 | 204 | 1650 | 19.6 | pass |
+| uc80 | z80 | speed | `--opt-code-speed` | switch-op | pass | 30736 | 74431 | 100 | 170 | 1362 | 41.3 | pass |
+| uc80 | z80 | speed | `--opt-code-speed` | indirect | pass | 30736 | 140115 | 100 | 313 | 1502 | 21.9 | pass |
+| uc80 | z80 | speed | `--opt-code-speed` | word-div | pass | 155930 | 351268 | 166 | 109 | 1303 | 44.4 | pass |
+| uc80 | z80 | speed | `--opt-code-speed` | const-div | pass | 85409 | 199048 | 181 | 124 | 1318 | 42.9 | pass |
 | uc80 | z80 | speed | `--opt-code-speed` | hist-rmw | pass | 24489 | 56596 | 42 | 66 | 1256 | 43.3 | pass |
 | uc80 | z80 | speed | `--opt-code-speed` | stride-store | pass | 10500 | 44347 | 73 | 77 | 1269 | 23.7 | pass |
 | uc80 | z80 | speed | `--opt-code-speed` | lib-memcpy | pass | 5465 | 5748 | 27 | 38 | 1226 | 95.1 | pass |
-| uc80 | z80 | speed | `--opt-code-speed` | crc32 | pass | 157839 | 119348 | 265 | 1280 | 2567 |  | oracle exception: 1280 kernel bytes over speed budget 340 (ticks 119348 beat reference 157839) |
-| uc80 | z80 | speed | `--opt-code-speed` | frame-array | pass | 31671 | 95009 | 84 | 183 | 1392 | 33.3 | pass |
-| uc80 | z80 | aggressive | `--opt-code-speed` | byte-sum | pass | 6747 | 44815 | 63 | 74 | 1265 | 15.1 | pass |
+| uc80 | z80 | speed | `--opt-code-speed` | crc32 | pass | 157839 | 116455 | 265 | 1280 | 2567 |  | oracle exception: 1280 kernel bytes over speed budget 340 (ticks 116455 beat reference 157839) |
+| uc80 | z80 | speed | `--opt-code-speed` | frame-array | pass | 31671 | 84390 | 84 | 223 | 1432 | 37.5 | pass |
+| uc80 | z80 | aggressive | `--opt-code-speed` | byte-sum | pass | 6747 | 44813 | 63 | 73 | 1264 | 15.1 | pass |
 | uc80 | z80 | aggressive | `--opt-code-speed` | screen-copy | pass | 5462 | 56650 | 26 | 76 | 1268 | 9.6 | pass |
-| uc80 | z80 | aggressive | `--opt-code-speed` | serial-out | pass | 4707 | 56232 | 79 | 87 | 1275 | 8.4 | pass |
-| uc80 | z80 | aggressive | `--opt-code-speed` | isort | pass | 1699002 | 3142967 | 333 | 475 | 1784 | 54.1 | pass |
-| uc80 | z80 | aggressive | `--opt-code-speed` | huffman | pass | 207080 | 422491 | 176 | 344 | 1534 | 49.0 | pass |
-| uc80 | z80 | aggressive | `--opt-code-speed` | rle | pass | 26148 | 136096 | 87 | 208 | 1654 | 19.2 | pass |
-| uc80 | z80 | aggressive | `--opt-code-speed` | switch-op | pass | 30736 | 74433 | 100 | 171 | 1363 | 41.3 | pass |
-| uc80 | z80 | aggressive | `--opt-code-speed` | indirect | pass | 30736 | 140125 | 100 | 316 | 1505 | 21.9 | pass |
-| uc80 | z80 | aggressive | `--opt-code-speed` | word-div | pass | 155930 | 351292 | 166 | 115 | 1309 | 44.4 | pass |
-| uc80 | z80 | aggressive | `--opt-code-speed` | const-div | pass | 85409 | 211840 | 181 | 143 | 1337 | 40.3 | pass |
+| uc80 | z80 | aggressive | `--opt-code-speed` | serial-out | pass | 4707 | 56194 | 79 | 81 | 1269 | 8.4 | pass |
+| uc80 | z80 | aggressive | `--opt-code-speed` | isort | pass | 1699002 | 3134034 | 333 | 465 | 1774 | 54.2 | pass |
+| uc80 | z80 | aggressive | `--opt-code-speed` | huffman | pass | 207080 | 421491 | 176 | 338 | 1528 | 49.1 | pass |
+| uc80 | z80 | aggressive | `--opt-code-speed` | rle | pass | 26148 | 133555 | 87 | 204 | 1650 | 19.6 | pass |
+| uc80 | z80 | aggressive | `--opt-code-speed` | switch-op | pass | 30736 | 74431 | 100 | 170 | 1362 | 41.3 | pass |
+| uc80 | z80 | aggressive | `--opt-code-speed` | indirect | pass | 30736 | 140115 | 100 | 313 | 1502 | 21.9 | pass |
+| uc80 | z80 | aggressive | `--opt-code-speed` | word-div | pass | 155930 | 351268 | 166 | 109 | 1303 | 44.4 | pass |
+| uc80 | z80 | aggressive | `--opt-code-speed` | const-div | pass | 85409 | 199048 | 181 | 124 | 1318 | 42.9 | pass |
 | uc80 | z80 | aggressive | `--opt-code-speed` | hist-rmw | pass | 24489 | 56596 | 42 | 66 | 1256 | 43.3 | pass |
 | uc80 | z80 | aggressive | `--opt-code-speed` | stride-store | pass | 10500 | 44347 | 73 | 77 | 1269 | 23.7 | pass |
 | uc80 | z80 | aggressive | `--opt-code-speed` | lib-memcpy | pass | 5465 | 5748 | 27 | 38 | 1226 | 95.1 | pass |
-| uc80 | z80 | aggressive | `--opt-code-speed` | crc32 | pass | 157839 | 119348 | 265 | 1280 | 2567 |  | oracle exception: 1280 kernel bytes over speed budget 340 (ticks 119348 beat reference 157839) |
-| uc80 | z80 | aggressive | `--opt-code-speed` | frame-array | pass | 31671 | 95009 | 84 | 183 | 1392 | 33.3 | pass |
+| uc80 | z80 | aggressive | `--opt-code-speed` | crc32 | pass | 157839 | 116455 | 265 | 1280 | 2567 |  | oracle exception: 1280 kernel bytes over speed budget 340 (ticks 116455 beat reference 157839) |
+| uc80 | z80 | aggressive | `--opt-code-speed` | frame-array | pass | 31671 | 84390 | 84 | 223 | 1432 | 37.5 | pass |
 | uc80 | 8080 | minsize |  | - |  |  |  |  |  |  |  | absent: compiler does not target this CPU |
 | uc80 | 8080 | size |  | - |  |  |  |  |  |  |  | absent: compiler does not target this CPU |
 | uc80 | 8080 | speed |  | - |  |  |  |  |  |  |  | absent: compiler does not target this CPU |
@@ -1125,7 +1125,7 @@ Geometric mean of the task scores for the speed preset and the size preset, 15 t
 | sdcc | z80 | size | 41.3 | lowest lib-memcpy 13.0 |
 | sdcc | z80 | speed | 32.7 | lowest screen-copy 11.7 |
 | uc80 | z80 | size | 35.6 | lowest lib-memcpy 7.9 |
-| uc80 | z80 | speed | 29.2 | lowest serial-out 8.4; 1 oracle exception omitted |
+| uc80 | z80 | speed | 29.6 | lowest serial-out 8.4; 1 oracle exception omitted |
 | zsdcc | sm83 | size | 52.2 | lowest lib-memcpy 13.0 |
 | zsdcc | sm83 | speed | 27.2 | lowest screen-copy 11.7 |
 | zsdcc | z80 | size | 49.9 | lowest lib-memcpy 9.1 |
@@ -1143,11 +1143,11 @@ Geometric mean of the task scores for the speed preset and the size preset, 15 t
 | sccz80 | sm83 | 25.7 |
 | sccz80 | z80 | 24.2 |
 | sdcc | z80 | 36.7 |
-| uc80 | z80 | 32.2 |
+| uc80 | z80 | 32.5 |
 | zsdcc | sm83 | 37.7 |
 | zsdcc | z80 | 39.4 |
 
-80cc switch-op and word-div pass on every CPU and preset in this run (32 cells). Both tasks are in the slice index, so those scores are counted. The numbers use the fixed compiler from https://github.com/z88dk/z88dk/pull/3418 branch fm/80cc-jt-wordpr commit 954628436c (`80cc - z80 family Crosscompiler   Version: 27908-1637d2f16b-20261219 / (C) 1980-2026 Cain, Van Zandt, Hendrix, Yorston, z88dk`). That commit sits on the live-pointer fix and the IX/IY overlapping-home extension. Before those fixes both tasks were 80cc miscompilations, not harness faults: sccz80 shares the smallc ABI, the harness and the vendored helpers. In word-div the exit block stored the accumulator low byte through BC after the loop, where BC held the source end pointer, so `dst[0]` kept its complement prefill (seed `0x1357` left 199 there, the prefill value) while `dst[1]` got the accumulator high byte. In switch-op the jump-table arms read the accumulator through HL after HL had been loaded with the arm address (`dec hl` / `ld a,(hl)`), reading the byte before the arm instead of the accumulator slot. The same compiler includes the serial-out repair: measuring an inlined function's optimised cost cloned the body and freed that clone with `ir_func_free`, which released a `PortInfo` shared with the original, and the passes that follow read that port. serial-out (`__sfr`) hit the use-after-free. The clone is freed with `ir_free_cloned_func`, which leaves the shared port in place.
+80cc switch-op and word-div pass on every CPU and preset in this run (32 cells). Both tasks are in the slice index, so those scores are counted. The numbers use the fixed compiler from https://github.com/z88dk/z88dk/pull/3418 branch fm/80cc-jt-wordpr commit 954628436c (`80cc - z80 family Crosscompiler   Version: 27946-f0aa676f0c-20261222 / (C) 1980-2026 Cain, Van Zandt, Hendrix, Yorston, z88dk`). That commit sits on the live-pointer fix and the IX/IY overlapping-home extension. Before those fixes both tasks were 80cc miscompilations, not harness faults: sccz80 shares the smallc ABI, the harness and the vendored helpers. In word-div the exit block stored the accumulator low byte through BC after the loop, where BC held the source end pointer, so `dst[0]` kept its complement prefill (seed `0x1357` left 199 there, the prefill value) while `dst[1]` got the accumulator high byte. In switch-op the jump-table arms read the accumulator through HL after HL had been loaded with the arm address (`dec hl` / `ld a,(hl)`), reading the byte before the arm instead of the accumulator slot. The same compiler includes the serial-out repair: measuring an inlined function's optimised cost cloned the body and freed that clone with `ir_func_free`, which released a `PortInfo` shared with the original, and the passes that follow read that port. serial-out (`__sfr`) hit the use-after-free. The clone is freed with `ir_free_cloned_func`, which leaves the shared port in place.
 
 ## Broken run
 
@@ -1222,7 +1222,7 @@ switch-op, indirect and stride-store are not in the 5 percent slope check. The o
 
 ## llvm-z80 and uc80
 
-llvm-z80 is a prebuilt clang, taken from `OPTSHAPE_LLVM` or `LLVM_Z80_BIN` (a directory or the clang binary). A clang on `PATH` counts only when its version text says llvm-z80. This run's llvm-z80 text is `clang version 24.0.0git (https://github.com/llvm-z80/llvm-z80 b4f8bfaeaae49e0467e7ae942b4302a8c0b0d640) / Target: unknown`. uc80 is a PyPI package, taken from `OPTSHAPE_UC80` or `PATH`. This run's uc80 text is `uc80 0.14.0, uc_core 0.6.0, upeepz80 0.2.8, um80 0.4.4 / PyPI wheel uc80-0.14.0-py3-none-any.whl`. The runner sets `PYTHONPATH` from the directory that contains that script. Neither compiler is built from source. `compilers.toml` was not retuned.
+llvm-z80 is a prebuilt clang, taken from `OPTSHAPE_LLVM` or `LLVM_Z80_BIN` (a directory or the clang binary). A clang on `PATH` counts only when its version text says llvm-z80. This run's llvm-z80 text is `clang version 24.0.0git (https://github.com/llvm-z80/llvm-z80 b4f8bfaeaae49e0467e7ae942b4302a8c0b0d640) / Target: unknown`. uc80 is a PyPI package, taken from `OPTSHAPE_UC80` or `PATH`. This run's uc80 text is `uc80 0.15.0, uc_core 0.6.1, upeepz80 0.2.8, um80 0.4.4 / PyPI wheel uc80-0.15.0-py3-none-any.whl`. The runner sets `PYTHONPATH` from the directory that contains that script. Neither compiler is built from source. `compilers.toml` was not retuned.
 
 llvm-z80 does not accept `__sfr __at`. serial-out for that compiler is the inline `out (0xd0), a` noted on [z88dk/z88dk#3417](https://github.com/z88dk/z88dk/issues/3417). uc80 accepts `__sfr __at(0xD0)`. Both are linked with this harness rather than their own startup, so the cells are this slice's measurement, not a replay of another harness.
 
