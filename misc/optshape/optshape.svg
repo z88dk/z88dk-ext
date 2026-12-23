@@ -130,7 +130,7 @@
 <circle cx="167.3" cy="293.6" r="2.2" fill="#bf8700"/>
 <circle cx="273.3" cy="307.0" r="2.2" fill="#bf8700"/>
 <circle cx="273.8" cy="258.7" r="2.2" fill="#bf8700"/>
-<polygon points="310.0,317.4 315.9,326.8 319.4,331.6 387.3,314.9 383.2,347.7 335.5,354.7 346.4,390.1 316.8,372.1 296.2,405.1 272.2,392.1 253.8,372.5 274.6,343.7 174.3,295.9 287.1,288.6" fill="#0a7ea4" fill-opacity="0.06" stroke="#0a7ea4" stroke-width="1.8" stroke-linejoin="round"/>
+<polygon points="310.0,317.4 315.9,326.8 319.4,331.6 387.3,314.9 383.2,347.7 335.5,354.7 346.4,390.1 316.8,372.1 296.2,405.1 272.2,392.1 253.8,372.5 274.6,343.7 174.3,295.9 275.0,308.5 287.1,288.6" fill="#0a7ea4" fill-opacity="0.06" stroke="#0a7ea4" stroke-width="1.8" stroke-linejoin="round"/>
 <circle cx="310.0" cy="317.4" r="2.2" fill="#0a7ea4"/>
 <circle cx="315.9" cy="326.8" r="2.2" fill="#0a7ea4"/>
 <circle cx="319.4" cy="331.6" r="2.2" fill="#0a7ea4"/>
@@ -144,6 +144,7 @@
 <circle cx="253.8" cy="372.5" r="2.2" fill="#0a7ea4"/>
 <circle cx="274.6" cy="343.7" r="2.2" fill="#0a7ea4"/>
 <circle cx="174.3" cy="295.9" r="2.2" fill="#0a7ea4"/>
+<circle cx="275.0" cy="308.5" r="2.2" fill="#0a7ea4"/>
 <circle cx="287.1" cy="288.6" r="2.2" fill="#0a7ea4"/>
 <text x="910" y="154" text-anchor="middle" font-size="16" font-weight="bold" fill="#1c1c1c">8080 — speed preset</text>
 <polygon points="910.0,302.5 925.3,305.7 937.9,314.9 945.7,328.4 947.3,343.9 942.5,358.8 932.0,370.3 917.8,376.7 902.2,376.7 888.0,370.3 877.5,358.8 872.7,343.9 874.3,328.4 882.1,314.9 894.7,305.7" fill="none" stroke="#e4e4e4" stroke-width="1"/>
