@@ -31,12 +31,12 @@ The second seed, `0xACE1`, is the same image with a different patched word and i
 - `sccz80`: Small-C/Plus - z80 Crosscompiler   Version: 27946-f0aa676f0c-20261222 / (C) 1980-2026 Cain, Van Zandt, Hendrix, Yorston, z88dk
 - `80cc`: 80cc - z80 family Crosscompiler   Version: 27946-f0aa676f0c-20261222 / (C) 1980-2026 Cain, Van Zandt, Hendrix, Yorston, z88dk
 - `zsdcc`: ZSDCC IS A MODIFICATION OF SDCC FOR Z88DK / Build: 4.6.0 #16639 (Linux) pr3093 Dec 22 2026
-- `sdcc`: SDCC : z80/sm83 TD- 4.6.7 #17626 (Linux) / published under GNU General Public License (GPL)
-- `llvm-z80`: clang version 24.0.0git (https://github.com/llvm-z80/llvm-z80 b4f8bfaeaae49e0467e7ae942b4302a8c0b0d640) / Target: unknown
-- `uc80`: uc80 0.15.0, uc_core 0.6.1, upeepz80 0.2.8, um80 0.4.4 / PyPI wheel uc80-0.15.0-py3-none-any.whl
+- `sdcc`: SDCC : z80/sm83 TD- 4.6.7 #17640 (Linux) / published under GNU General Public License (GPL)
+- `llvm-z80`: clang version 24.0.0git (https://github.com/llvm-z80/llvm-z80 0ffb6cd09e9f8199f289a03d3360f8a67d24e1de) / Target: unknown
+- `uc80`: uc80 0.16.0, uc_core 0.6.1, upeepz80 0.2.8, um80 0.4.4 / PyPI wheel uc80-0.16.0-py3-none-any.whl
 
 Reference revision: sha256 `797f1ab707e5b9204d6ad57f951394624ff57e12f4d8fc2b196263da0f16ada4` of `src/ref`.
-Worktree HEAD while this file was generated: `0c689511e34caa8d33e46abcfdcae52b91c43f9e`.
+Worktree HEAD while this file was generated: `c23fff423f729d7c77d2b00351d8e8cfd13ed401`.
 When this report is committed together with those sources, that HEAD is the parent of the adding commit. The digest is the revision the table uses.
 Published seed `0x1357` gives n = 247. Deletion seed `0xACE1` gives n = 225. Both are in 64..256.
 Score is `100 * reference / measured`, rounded half up to one decimal. A checksum miss or a counter hit scores 0. A correct result better than the reference is an oracle fault and is not published as a score above 100. The budget is the fair speed class. Beating the speed reference inside `max(4 * size_reference_bytes, size_reference_bytes + 64)` means the reference is not optimum, and that stays an oracle fault. A speed-goal cell (the speed or aggressive preset) whose checksum passed, whose ticks are strictly under the speed reference, and whose kernel bytes exceed that budget bought the win with code or data the reference is not allowed to use. That cell is an oracle exception: ticks and kernel bytes are reported, the score is empty, the prove does not fail, and the cell is left out of the slice index. A missing score is not treated as 0. A size-goal cell smaller than its reference stays an oracle fault.
@@ -1062,7 +1062,7 @@ Presets come from `compilers.toml` (the z80-bench table). `minsize` and `size` s
 | uc80 | z80 | speed | `--opt-code-speed` | hist-rmw | pass | 24489 | 56596 | 42 | 66 | 1256 | 43.3 | pass |
 | uc80 | z80 | speed | `--opt-code-speed` | stride-store | pass | 10500 | 44347 | 73 | 77 | 1269 | 23.7 | pass |
 | uc80 | z80 | speed | `--opt-code-speed` | lib-memcpy | pass | 5465 | 5748 | 27 | 38 | 1226 | 95.1 | pass |
-| uc80 | z80 | speed | `--opt-code-speed` | crc32 | pass | 157839 | 116455 | 265 | 1280 | 2567 |  | oracle exception: 1280 kernel bytes over speed budget 340 (ticks 116455 beat reference 157839) |
+| uc80 | z80 | speed | `--opt-code-speed` | crc32 | pass | 157839 | 502631 | 265 | 198 | 1467 | 31.4 | pass |
 | uc80 | z80 | speed | `--opt-code-speed` | frame-array | pass | 31671 | 84390 | 84 | 223 | 1432 | 37.5 | pass |
 | uc80 | z80 | aggressive | `--opt-code-speed` | byte-sum | pass | 6747 | 44813 | 63 | 73 | 1264 | 15.1 | pass |
 | uc80 | z80 | aggressive | `--opt-code-speed` | screen-copy | pass | 5462 | 56650 | 26 | 76 | 1268 | 9.6 | pass |
@@ -1077,7 +1077,7 @@ Presets come from `compilers.toml` (the z80-bench table). `minsize` and `size` s
 | uc80 | z80 | aggressive | `--opt-code-speed` | hist-rmw | pass | 24489 | 56596 | 42 | 66 | 1256 | 43.3 | pass |
 | uc80 | z80 | aggressive | `--opt-code-speed` | stride-store | pass | 10500 | 44347 | 73 | 77 | 1269 | 23.7 | pass |
 | uc80 | z80 | aggressive | `--opt-code-speed` | lib-memcpy | pass | 5465 | 5748 | 27 | 38 | 1226 | 95.1 | pass |
-| uc80 | z80 | aggressive | `--opt-code-speed` | crc32 | pass | 157839 | 116455 | 265 | 1280 | 2567 |  | oracle exception: 1280 kernel bytes over speed budget 340 (ticks 116455 beat reference 157839) |
+| uc80 | z80 | aggressive | `--opt-code-speed` | crc32 | pass | 157839 | 502631 | 265 | 198 | 1467 | 31.4 | pass |
 | uc80 | z80 | aggressive | `--opt-code-speed` | frame-array | pass | 31671 | 84390 | 84 | 223 | 1432 | 37.5 | pass |
 | uc80 | 8080 | minsize |  | - |  |  |  |  |  |  |  | absent: compiler does not target this CPU |
 | uc80 | 8080 | size |  | - |  |  |  |  |  |  |  | absent: compiler does not target this CPU |
@@ -1125,7 +1125,7 @@ Geometric mean of the task scores for the speed preset and the size preset, 15 t
 | sdcc | z80 | size | 41.3 | lowest lib-memcpy 13.0 |
 | sdcc | z80 | speed | 32.7 | lowest screen-copy 11.7 |
 | uc80 | z80 | size | 35.6 | lowest lib-memcpy 7.9 |
-| uc80 | z80 | speed | 29.6 | lowest serial-out 8.4; 1 oracle exception omitted |
+| uc80 | z80 | speed | 29.7 | lowest serial-out 8.4 |
 | zsdcc | sm83 | size | 52.2 | lowest lib-memcpy 13.0 |
 | zsdcc | sm83 | speed | 27.2 | lowest screen-copy 11.7 |
 | zsdcc | z80 | size | 49.9 | lowest lib-memcpy 9.1 |
@@ -1159,7 +1159,7 @@ Score: 0.0
 
 ## Reference candidates reviewed
 
-Speed references are the fastest general sequence inside `max(4 * size_reference_bytes, size_reference_bytes + 64)` for that task, CPU and ABI that also satisfies the 5 percent entry rule at the scored n (byte-sum, isort, rle, hist-rmw and word-div by slope remainder; huffman by its timed n=0 entry run, because its per-symbol cost depends on the stream bits). This run has 780 measured cells, 50 absent rows, 2 oracle exceptions (830 rows in the compiler table) and 0 failures. `compilers.toml` was not retuned. A correct compiler cell faster than its reference is an oracle fault when the goal is size, or when the goal is speed and the kernel stays inside the budget. A correct speed-goal cell that beats the reference with kernel bytes over that budget is an oracle exception: reported, not a failure, and not a published score.
+Speed references are the fastest general sequence inside `max(4 * size_reference_bytes, size_reference_bytes + 64)` for that task, CPU and ABI that also satisfies the 5 percent entry rule at the scored n (byte-sum, isort, rle, hist-rmw and word-div by slope remainder; huffman by its timed n=0 entry run, because its per-symbol cost depends on the stream bits). This run has 780 measured cells, 50 absent rows, 0 oracle exceptions (830 rows in the compiler table) and 0 failures. `compilers.toml` was not retuned. A correct compiler cell faster than its reference is an oracle fault when the goal is size, or when the goal is speed and the kernel stays inside the budget. A correct speed-goal cell that beats the reference with kernel bytes over that budget is an oracle exception: reported, not a failure, and not a published score.
 
 The speed body is correct for any uint16 n and for a buffer at any address. The proof sweep covers n = 1, 2, 7, 64, 255, 256, 257, 512 and 1024 on 2048-byte buffers at offset 1 mod 256. crc32 and frame-array also check n = 0 and the second seed. Size references for byte-sum, 8080/8085 screen-copy and serial-out keep the short page-aligned `inc l` loop. That loop sets the budget and is not the speed score. z80 screen-copy's size reference is `ldir`, so it is the speed reference as well. isort's size reference calls a shared key routine; its speed reference fills a 20-byte key table once and rewrites that sprite's key after each Y store. huffman and rle each use a shorter size body, and the speed body stays the faster sequence. switch-op and indirect use one sequence for both goals, and that sequence is general. crc32 keeps a shorter size body (an 8-trip bit loop) and a faster speed body inside the budget that size body sets. frame-array uses one general sequence for both goals on every CPU.
 
@@ -1222,7 +1222,7 @@ switch-op, indirect and stride-store are not in the 5 percent slope check. The o
 
 ## llvm-z80 and uc80
 
-llvm-z80 is a prebuilt clang, taken from `OPTSHAPE_LLVM` or `LLVM_Z80_BIN` (a directory or the clang binary). A clang on `PATH` counts only when its version text says llvm-z80. This run's llvm-z80 text is `clang version 24.0.0git (https://github.com/llvm-z80/llvm-z80 b4f8bfaeaae49e0467e7ae942b4302a8c0b0d640) / Target: unknown`. uc80 is a PyPI package, taken from `OPTSHAPE_UC80` or `PATH`. This run's uc80 text is `uc80 0.15.0, uc_core 0.6.1, upeepz80 0.2.8, um80 0.4.4 / PyPI wheel uc80-0.15.0-py3-none-any.whl`. The runner sets `PYTHONPATH` from the directory that contains that script. Neither compiler is built from source. `compilers.toml` was not retuned.
+llvm-z80 is a prebuilt clang, taken from `OPTSHAPE_LLVM` or `LLVM_Z80_BIN` (a directory or the clang binary). A clang on `PATH` counts only when its version text says llvm-z80. This run's llvm-z80 text is `clang version 24.0.0git (https://github.com/llvm-z80/llvm-z80 0ffb6cd09e9f8199f289a03d3360f8a67d24e1de) / Target: unknown`. uc80 is a PyPI package, taken from `OPTSHAPE_UC80` or `PATH`. This run's uc80 text is `uc80 0.16.0, uc_core 0.6.1, upeepz80 0.2.8, um80 0.4.4 / PyPI wheel uc80-0.16.0-py3-none-any.whl`. The runner sets `PYTHONPATH` from the directory that contains that script. Neither compiler is built from source. `compilers.toml` was not retuned.
 
 llvm-z80 does not accept `__sfr __at`. serial-out for that compiler is the inline `out (0xd0), a` noted on [z88dk/z88dk#3417](https://github.com/z88dk/z88dk/issues/3417). uc80 accepts `__sfr __at(0xD0)`. Both are linked with this harness rather than their own startup, so the cells are this slice's measurement, not a replay of another harness.
 
@@ -1237,7 +1237,7 @@ The comment on that issue published an llvm-z80 -O2 speed row and an -Os size ro
 | screen-copy | 36.6 | 36.6 | 91.3 | 87.0 |
 | serial-out | 32.4 | 32.1 | 57.1 | 57.1 |
 
-The same comment also printed -Oz (size) and -O3 (speed) rows for reference. The comment does not state which llvm-z80 binary produced those rows (the z80-bench table marks llvm-z80 nightly). This run's llvm-z80 text is `clang version 24.0.0git (https://github.com/llvm-z80/llvm-z80 b4f8bfaeaae49e0467e7ae942b4302a8c0b0d640) / Target: unknown`, and its aggressive preset is `-O3` from `compilers.toml`. #3417's -O3 row has isort 60.1, huffman 66.0 and rle 63.5; this run measures isort 60.1, huffman 66.0 and rle 52.8. Those comment numbers and this run's measurements are recorded here rather than chased.
+The same comment also printed -Oz (size) and -O3 (speed) rows for reference. The comment does not state which llvm-z80 binary produced those rows (the z80-bench table marks llvm-z80 nightly). This run's llvm-z80 text is `clang version 24.0.0git (https://github.com/llvm-z80/llvm-z80 0ffb6cd09e9f8199f289a03d3360f8a67d24e1de) / Target: unknown`, and its aggressive preset is `-O3` from `compilers.toml`. #3417's -O3 row has isort 60.1, huffman 66.0 and rle 63.5; this run measures isort 60.1, huffman 66.0 and rle 52.8. Those comment numbers and this run's measurements are recorded here rather than chased.
 
 ## What this run does not claim
 
