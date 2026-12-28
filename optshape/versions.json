@@ -1,8 +1,8 @@
 {
-  "z88dk-image": "z88dk/z88dk@sha256:9eb97e405251f49537060137ea3021f61597779000e49e66fa939f3d6515a638",
-  "z88dk-version": "v28235-ec3dfab3e1-20261227",
-  "llvm-z80": "24.0.0git 0bf4060c1b6c",
-  "sdcc": "04baa3881f7e891470c70bf1ceee833471649228",
+  "z88dk-image": "z88dk/z88dk@sha256:79f354d66a54f6bae85ced29b3d3b60cd4b608293e3b86edc2e4d30bd37c39fd",
+  "z88dk-version": "v28264-e886e1e829-20261227",
+  "llvm-z80": "24.0.0git 2c0eb1751585",
+  "sdcc": "e40590952115aca10fe26ea9081f57769e527048",
   "uc80": "0.16.0",
   "um80": "0.4.4",
   "uc_core": "0.6.1",
