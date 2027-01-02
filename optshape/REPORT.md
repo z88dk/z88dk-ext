@@ -25,18 +25,18 @@ The second seed, `0xACE1`, is the same image with a different patched word and i
 
 ## Tools
 
-- `zcc`: Options: / zcc - Frontend for the z88dk Cross-C Compiler - v28306-3a13acdff6-20261229
+- `zcc`: Options: / zcc - Frontend for the z88dk Cross-C Compiler - v28414-6deec4a4f7-20270102
 - `z88dk-z80asm`: Z80 Macro Assembler 27868-e6a7463ff6-20261218 / (c) InterLogic 1993-2009, Paulo Custodio 2011-2026
 - `z88dk-ticks`: z88dk-ticks is derived from a silent Z80 emulator by Antonio Villena (v0.14c beta) / z88dk-ticks [-x <file>] [-pc X] [-start X] [-end X] [-counter X] <input_file>
-- `sccz80`: Small-C/Plus - z80 Crosscompiler   Version: 28306-3a13acdff6-20261229 / (C) 1980-2026 Cain, Van Zandt, Hendrix, Yorston, z88dk
-- `80cc`: 80cc - z80 family Crosscompiler   Version: 28306-3a13acdff6-20261229 / (C) 1980-2026 Cain, Van Zandt, Hendrix, Yorston, z88dk
-- `zsdcc`: ZSDCC IS A MODIFICATION OF SDCC FOR Z88DK / Build: 4.6.0 #16639 (Linux) pr3093 Dec 29 2026
-- `sdcc`: SDCC : z80/sm83 TD- 4.6.8 #17720 (Linux) / published under GNU General Public License (GPL)
-- `llvm-z80`: clang version 24.0.0git (https://github.com/llvm-z80/llvm-z80 a3cb1df2a6d17745b3546646269fa3986cc897af) / Target: unknown
+- `sccz80`: Small-C/Plus - z80 Crosscompiler   Version: 28414-6deec4a4f7-20270102 / (C) 1980-2026 Cain, Van Zandt, Hendrix, Yorston, z88dk
+- `80cc`: 80cc - z80 family Crosscompiler   Version: 28414-6deec4a4f7-20270102 / (C) 1980-2026 Cain, Van Zandt, Hendrix, Yorston, z88dk
+- `zsdcc`: ZSDCC IS A MODIFICATION OF SDCC FOR Z88DK / Build: 4.6.0 #16639 (Linux) pr3093 Jan  2 2027
+- `sdcc`: SDCC : z80/sm83 TD- 4.6.8 #17727 (Linux) / published under GNU General Public License (GPL)
+- `llvm-z80`: clang version 24.0.0git (https://github.com/llvm-z80/llvm-z80 571d982c6868a371716edbde07f5bea3904ca6f4) / Target: unknown
 - `uc80`: uc80 0.16.0, uc_core 0.6.1, upeepz80 0.2.8, um80 0.4.4 / PyPI wheel uc80-0.16.0-py3-none-any.whl
 
 Reference revision: sha256 `797f1ab707e5b9204d6ad57f951394624ff57e12f4d8fc2b196263da0f16ada4` of `src/ref`.
-Worktree HEAD while this file was generated: `e0db417e155c3edc67e500379b7de78d61367225`.
+Worktree HEAD while this file was generated: `db0ab46b264ac787f30fbea00a3a0d9f65557e5e`.
 When this report is committed together with those sources, that HEAD is the parent of the adding commit. The digest is the revision the table uses.
 Published seed `0x1357` gives n = 247. Deletion seed `0xACE1` gives n = 225. Both are in 64..256.
 Score is `100 * reference / measured`, rounded half up to one decimal. A checksum miss or a counter hit scores 0. A correct result better than the reference is an oracle fault and is not published as a score above 100. The budget is the fair speed class. Beating the speed reference inside `max(4 * size_reference_bytes, size_reference_bytes + 64)` means the reference is not optimum, and that stays an oracle fault. A speed-goal cell (the speed or aggressive preset) whose checksum passed, whose ticks are strictly under the speed reference, and whose kernel bytes exceed that budget bought the win with code or data the reference is not allowed to use. That cell is an oracle exception: ticks and kernel bytes are reported, the score is empty, the prove does not fail, and the cell is left out of the slice index. A missing score is not treated as 0. A size-goal cell smaller than its reference stays an oracle fault.
@@ -1147,7 +1147,7 @@ Geometric mean of the task scores for the speed preset and the size preset, 15 t
 | zsdcc | sm83 | 37.7 |
 | zsdcc | z80 | 39.4 |
 
-80cc switch-op and word-div pass on every CPU and preset in this run (32 cells). Both tasks are in the slice index, so those scores are counted. The numbers use the fixed compiler from https://github.com/z88dk/z88dk/pull/3418 branch fm/80cc-jt-wordpr commit 954628436c (`80cc - z80 family Crosscompiler   Version: 28306-3a13acdff6-20261229 / (C) 1980-2026 Cain, Van Zandt, Hendrix, Yorston, z88dk`). That commit sits on the live-pointer fix and the IX/IY overlapping-home extension. Before those fixes both tasks were 80cc miscompilations, not harness faults: sccz80 shares the smallc ABI, the harness and the vendored helpers. In word-div the exit block stored the accumulator low byte through BC after the loop, where BC held the source end pointer, so `dst[0]` kept its complement prefill (seed `0x1357` left 199 there, the prefill value) while `dst[1]` got the accumulator high byte. In switch-op the jump-table arms read the accumulator through HL after HL had been loaded with the arm address (`dec hl` / `ld a,(hl)`), reading the byte before the arm instead of the accumulator slot. The same compiler includes the serial-out repair: measuring an inlined function's optimised cost cloned the body and freed that clone with `ir_func_free`, which released a `PortInfo` shared with the original, and the passes that follow read that port. serial-out (`__sfr`) hit the use-after-free. The clone is freed with `ir_free_cloned_func`, which leaves the shared port in place.
+80cc switch-op and word-div pass on every CPU and preset in this run (32 cells). Both tasks are in the slice index, so those scores are counted. The numbers use the fixed compiler from https://github.com/z88dk/z88dk/pull/3418 branch fm/80cc-jt-wordpr commit 954628436c (`80cc - z80 family Crosscompiler   Version: 28414-6deec4a4f7-20270102 / (C) 1980-2026 Cain, Van Zandt, Hendrix, Yorston, z88dk`). That commit sits on the live-pointer fix and the IX/IY overlapping-home extension. Before those fixes both tasks were 80cc miscompilations, not harness faults: sccz80 shares the smallc ABI, the harness and the vendored helpers. In word-div the exit block stored the accumulator low byte through BC after the loop, where BC held the source end pointer, so `dst[0]` kept its complement prefill (seed `0x1357` left 199 there, the prefill value) while `dst[1]` got the accumulator high byte. In switch-op the jump-table arms read the accumulator through HL after HL had been loaded with the arm address (`dec hl` / `ld a,(hl)`), reading the byte before the arm instead of the accumulator slot. The same compiler includes the serial-out repair: measuring an inlined function's optimised cost cloned the body and freed that clone with `ir_func_free`, which released a `PortInfo` shared with the original, and the passes that follow read that port. serial-out (`__sfr`) hit the use-after-free. The clone is freed with `ir_free_cloned_func`, which leaves the shared port in place.
 
 ## Broken run
 
@@ -1222,7 +1222,7 @@ switch-op, indirect and stride-store are not in the 5 percent slope check. The o
 
 ## llvm-z80 and uc80
 
-llvm-z80 is a prebuilt clang, taken from `OPTSHAPE_LLVM` or `LLVM_Z80_BIN` (a directory or the clang binary). A clang on `PATH` counts only when its version text says llvm-z80. This run's llvm-z80 text is `clang version 24.0.0git (https://github.com/llvm-z80/llvm-z80 a3cb1df2a6d17745b3546646269fa3986cc897af) / Target: unknown`. uc80 is a PyPI package, taken from `OPTSHAPE_UC80` or `PATH`. This run's uc80 text is `uc80 0.16.0, uc_core 0.6.1, upeepz80 0.2.8, um80 0.4.4 / PyPI wheel uc80-0.16.0-py3-none-any.whl`. The runner sets `PYTHONPATH` from the directory that contains that script. Neither compiler is built from source. `compilers.toml` was not retuned.
+llvm-z80 is a prebuilt clang, taken from `OPTSHAPE_LLVM` or `LLVM_Z80_BIN` (a directory or the clang binary). A clang on `PATH` counts only when its version text says llvm-z80. This run's llvm-z80 text is `clang version 24.0.0git (https://github.com/llvm-z80/llvm-z80 571d982c6868a371716edbde07f5bea3904ca6f4) / Target: unknown`. uc80 is a PyPI package, taken from `OPTSHAPE_UC80` or `PATH`. This run's uc80 text is `uc80 0.16.0, uc_core 0.6.1, upeepz80 0.2.8, um80 0.4.4 / PyPI wheel uc80-0.16.0-py3-none-any.whl`. The runner sets `PYTHONPATH` from the directory that contains that script. Neither compiler is built from source. `compilers.toml` was not retuned.
 
 llvm-z80 does not accept `__sfr __at`. serial-out for that compiler is the inline `out (0xd0), a` noted on [z88dk/z88dk#3417](https://github.com/z88dk/z88dk/issues/3417). uc80 accepts `__sfr __at(0xD0)`. Both are linked with this harness rather than their own startup, so the cells are this slice's measurement, not a replay of another harness.
 
@@ -1237,7 +1237,7 @@ The comment on that issue published an llvm-z80 -O2 speed row and an -Os size ro
 | screen-copy | 36.6 | 36.6 | 91.3 | 87.0 |
 | serial-out | 32.4 | 32.1 | 57.1 | 57.1 |
 
-The same comment also printed -Oz (size) and -O3 (speed) rows for reference. The comment does not state which llvm-z80 binary produced those rows (the z80-bench table marks llvm-z80 nightly). This run's llvm-z80 text is `clang version 24.0.0git (https://github.com/llvm-z80/llvm-z80 a3cb1df2a6d17745b3546646269fa3986cc897af) / Target: unknown`, and its aggressive preset is `-O3` from `compilers.toml`. #3417's -O3 row has isort 60.1, huffman 66.0 and rle 63.5; this run measures isort 60.1, huffman 66.0 and rle 48.5. Those comment numbers and this run's measurements are recorded here rather than chased.
+The same comment also printed -Oz (size) and -O3 (speed) rows for reference. The comment does not state which llvm-z80 binary produced those rows (the z80-bench table marks llvm-z80 nightly). This run's llvm-z80 text is `clang version 24.0.0git (https://github.com/llvm-z80/llvm-z80 571d982c6868a371716edbde07f5bea3904ca6f4) / Target: unknown`, and its aggressive preset is `-O3` from `compilers.toml`. #3417's -O3 row has isort 60.1, huffman 66.0 and rle 63.5; this run measures isort 60.1, huffman 66.0 and rle 48.5. Those comment numbers and this run's measurements are recorded here rather than chased.
 
 ## What this run does not claim
 
